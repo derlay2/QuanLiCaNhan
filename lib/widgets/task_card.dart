@@ -1,0 +1,194 @@
+import 'package:flutter/material.dart';
+
+import '../models/task_model.dart';
+import '../utils/priority_algorithm.dart';
+import '../utils/task_options.dart';
+
+class TaskCard extends StatelessWidget {
+  const TaskCard({
+    required this.task,
+    required this.onToggleCompleted,
+    required this.onEdit,
+    required this.onDelete,
+    super.key,
+  });
+
+  final TaskModel task;
+  final VoidCallback onToggleCompleted;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  String _formatDateTime(DateTime dateTime) {
+    final d = dateTime.day.toString().padLeft(2, '0');
+    final m = dateTime.month.toString().padLeft(2, '0');
+    final y = dateTime.year.toString();
+    final hour = dateTime.hour.toString().padLeft(2, '0');
+    final minute = dateTime.minute.toString().padLeft(2, '0');
+    return '$d/$m/$y $hour:$minute';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final deadlineText = task.dueDate == null
+        ? 'Không có hạn chót'
+        : 'Hạn chót: ${_formatDateTime(task.dueDate!)}';
+    final priorityStatus = PriorityAlgorithm.statusFor(task);
+    final category = categoryFor(task.categoryId);
+    final selectedPriority = priorityFor(task.priorityLevel);
+    final recurrence = recurrenceFor(task.recurrenceType);
+    final statusText = switch (priorityStatus) {
+      PriorityStatus.overdue => 'Quá hạn',
+      PriorityStatus.dueSoon => 'Sắp đến hạn',
+      PriorityStatus.normal => 'Bình thường',
+    };
+    final accentColor = task.isCompleted
+        ? const Color(0xFF25855A)
+        : priorityStatus == PriorityStatus.overdue
+        ? const Color(0xFFC65D24)
+        : priorityStatus == PriorityStatus.dueSoon
+        ? const Color(0xFFE08E0B)
+        : const Color(0xFF176B87);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.black.withValues(alpha: 0.05)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
+        child: Row(
+          children: [
+            Checkbox(
+              value: task.isCompleted,
+              activeColor: const Color(0xFF25855A),
+              onChanged: (_) => onToggleCompleted(),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task.title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      decoration: task.isCompleted
+                          ? TextDecoration.lineThrough
+                          : TextDecoration.none,
+                      color: task.isCompleted
+                          ? Colors.grey
+                          : const Color(0xFF172B35),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _InfoPill(
+                        icon: Icons.event_outlined,
+                        label: deadlineText,
+                        color: task.dueDate == null
+                            ? Colors.blueGrey
+                            : accentColor,
+                      ),
+                      _InfoPill(
+                        icon: Icons.bolt_rounded,
+                        label: '${selectedPriority.label} - $statusText',
+                        color: selectedPriority.color,
+                      ),
+                      _InfoPill(
+                        icon: category.icon,
+                        label: category.label,
+                        color: category.color,
+                      ),
+                      if (recurrence != TaskRecurrence.none)
+                        _InfoPill(
+                          icon: Icons.repeat_rounded,
+                          label: recurrence.label,
+                          color: const Color(0xFF176B87),
+                        ),
+                      if (task.subtasks.isNotEmpty)
+                        _InfoPill(
+                          icon: Icons.checklist_rounded,
+                          label:
+                              '${task.completedSubtaskCount}/${task.subtasks.length}',
+                          color: Colors.blueGrey,
+                        ),
+                      if (task.attachments.isNotEmpty)
+                        _InfoPill(
+                          icon: Icons.attach_file_rounded,
+                          label: '${task.attachments.length}',
+                          color: Colors.blueGrey,
+                        ),
+                      if (task.note.isNotEmpty)
+                        const _InfoPill(
+                          icon: Icons.notes_rounded,
+                          label: 'Ghi chú',
+                          color: Colors.blueGrey,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Sửa công việc',
+              onPressed: onEdit,
+              icon: Icon(Icons.edit_outlined, color: Colors.grey.shade600),
+            ),
+            IconButton(
+              tooltip: 'Xóa công việc',
+              onPressed: onDelete,
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

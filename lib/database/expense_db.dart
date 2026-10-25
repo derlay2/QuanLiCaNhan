@@ -1,0 +1,137 @@
+import 'package:flutter/foundation.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+import '../models/expense_model.dart';
+
+/// Kho thu chi trên máy (Hive), tách riêng theo tài khoản giống [LocalDb].
+/// Đồng bộ lên mạng được gắn vào qua [onChanged] và [onDeleted].
+class ExpenseDb {
+  ExpenseDb._();
+
+  static const _guestBoxName = 'expenses_guest';
+  static String? _userId;
+  static String _boxName = _guestBoxName;
+
+  /// Gọi sau mỗi thay đổi do người dùng tạo ra trên máy này.
+  static void Function(ExpenseModel expense)? onChanged;
+  static void Function(String id)? onDeleted;
+
+  /// Tăng lên sau mọi thay đổi (trên máy hoặc từ đồng bộ) để giao diện tải lại.
+  static final ValueNotifier<int> changes = ValueNotifier(0);
+
+  static Box<ExpenseModel> get _box => Hive.box<ExpenseModel>(_boxName);
+
+  static String? get currentUserId => _userId;
+
+  static void registerAdapter() {
+    if (!Hive.isAdapterRegistered(3)) {
+      Hive.registerAdapter(ExpenseModelAdapter());
+    }
+  }
+
+  static Future<void> switchUser(String? userId) async {
+    registerAdapter();
+    if (_userId == userId && Hive.isBoxOpen(_boxName)) {
+      return;
+    }
+    if (Hive.isBoxOpen(_boxName)) {
+      await Hive.box<ExpenseModel>(_boxName).close();
+    }
+
+    _userId = userId;
+    _boxName = 'expenses_${userId ?? 'guest'}';
+    await Hive.openBox<ExpenseModel>(_boxName);
+    await _mergeGuestExpenses(userId);
+    changes.value++;
+  }
+
+  /// Khoản thu chi ghi khi chưa đăng nhập được gộp vào tài khoản.
+  static Future<void> _mergeGuestExpenses(String? userId) async {
+    if (userId == null) {
+      return;
+    }
+    final guestBox = await Hive.openBox<ExpenseModel>(_guestBoxName);
+    if (guestBox.isEmpty) {
+      return;
+    }
+    for (final expense in guestBox.values.toList()) {
+      if (_box.containsKey(expense.id)) {
+        continue;
+      }
+      final copy = expense.copy()..updatedAt = DateTime.now();
+      await _box.put(copy.id, copy);
+      onChanged?.call(copy);
+    }
+    await guestBox.clear();
+  }
+
+  static List<ExpenseModel> getAll() => _box.values.toList();
+
+  static ExpenseModel? get(String id) => _box.get(id);
+
+  /// Các khoản trong tháng chứa [month], mới nhất trước.
+  static List<ExpenseModel> inMonth(DateTime month) {
+    final items = _box.values
+        .where(
+          (expense) =>
+              expense.date.year == month.year &&
+              expense.date.month == month.month,
+        )
+        .toList();
+    items.sort((a, b) {
+      final byDate = b.date.compareTo(a.date);
+      return byDate != 0 ? byDate : b.createdAt.compareTo(a.createdAt);
+    });
+    return items;
+  }
+
+  static Future<ExpenseModel> add({
+    required int amount,
+    required bool isIncome,
+    required String categoryId,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final now = DateTime.now();
+    final expense = ExpenseModel(
+      id: 'e${now.microsecondsSinceEpoch}',
+      amount: amount,
+      isIncome: isIncome,
+      categoryId: categoryId,
+      date: date,
+      createdAt: now,
+      note: note.trim(),
+    );
+    await _save(expense);
+    return expense;
+  }
+
+  static Future<void> update(ExpenseModel expense) => _save(expense);
+
+  static Future<void> restore(ExpenseModel expense) => _save(expense);
+
+  static Future<void> delete(String id) async {
+    await _box.delete(id);
+    onDeleted?.call(id);
+    changes.value++;
+  }
+
+  static Future<void> _save(ExpenseModel expense) async {
+    expense.updatedAt = DateTime.now();
+    await _box.put(expense.id, expense);
+    onChanged?.call(expense);
+    changes.value++;
+  }
+
+  /// Ghi bản nhận được từ máy khác. Không kích hoạt [onChanged].
+  static Future<void> putFromRemote(ExpenseModel expense) async {
+    await _box.put(expense.id, expense);
+  }
+
+  /// Xóa theo yêu cầu từ máy khác. Không kích hoạt [onDeleted].
+  static Future<void> deleteFromRemote(String id) async {
+    await _box.delete(id);
+  }
+
+  static void notifyExternalChange() => changes.value++;
+}

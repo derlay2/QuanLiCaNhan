@@ -1,0 +1,14 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Chay app + Speech API",
+      "type": "shell",
+      "command": "powershell -ExecutionPolicy Bypass -File scripts/run_android_with_speech.ps1",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

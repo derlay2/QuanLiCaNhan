@@ -1,0 +1,169 @@
+import 'dart:async';
+
+import 'package:alarm/alarm.dart';
+import 'package:flutter/material.dart';
+
+import 'ai/suggestion_feedback.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+
+import 'database/expense_db.dart';
+import 'database/local_db.dart';
+import 'firebase_options.dart';
+import 'screens/alarm_screen.dart';
+import 'screens/login_screen.dart';
+import 'services/alarm_service.dart';
+import 'services/notification_service.dart';
+import 'services/settings_service.dart';
+import 'services/sync_service.dart';
+import 'screens/root_screen.dart';
+import 'services/auth_service.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await AuthService.initialize();
+  await NotificationService.init();
+  await AlarmService.init();
+  await LocalDb.init(userId: AuthService.currentUser?.uid);
+  await SuggestionFeedback.init();
+  runApp(const MyApp());
+}
+
+class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  late final StreamSubscription<Set<AlarmSettings>> _alarmSubscription;
+  int? _shownAlarmId;
+
+  @override
+  void initState() {
+    super.initState();
+    // Mở màn hình báo thức khi có báo thức đổ chuông, kể cả khi ứng dụng được
+    // khởi động từ thông báo toàn màn hình.
+    _alarmSubscription = AlarmService.ringing.listen(_showRingingAlarm);
+  }
+
+  Future<void> _showRingingAlarm(Set<AlarmSettings> alarms) async {
+    final navigator = _navigatorKey.currentState;
+    if (alarms.isEmpty || _shownAlarmId != null) {
+      return;
+    }
+    if (navigator == null) {
+      // Navigator chưa sẵn sàng ở khung hình đầu tiên.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _showRingingAlarm(alarms),
+      );
+      return;
+    }
+
+    final alarm = alarms.first;
+    _shownAlarmId = alarm.id;
+    await navigator.push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => AlarmScreen(alarm: alarm),
+      ),
+    );
+    _shownAlarmId = null;
+  }
+
+  @override
+  void dispose() {
+    _alarmSubscription.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      navigatorKey: _navigatorKey,
+      debugShowCheckedModeBanner: false,
+      title: 'Quản lý cá nhân',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
+        useMaterial3: true,
+      ),
+      home: const _AuthGate(),
+    );
+  }
+}
+
+class _AuthGate extends StatefulWidget {
+  const _AuthGate();
+
+  @override
+  State<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<_AuthGate> {
+  User? _user;
+  bool _isLoading = true;
+  late final StreamSubscription<User?> _authSubscription;
+  Future<void> _userPreparation = Future<void>.value();
+
+  @override
+  void initState() {
+    super.initState();
+    _user = AuthService.currentUser;
+    _authSubscription = AuthService.authStateChanges.listen(_handleUserChanged);
+    SettingsService.guestMode.addListener(_onGuestModeChanged);
+    _userPreparation = _prepareUser(_user, initial: true);
+  }
+
+  void _onGuestModeChanged() => setState(() {});
+
+  void _handleUserChanged(User? user) {
+    if (user?.uid == _user?.uid) {
+      return;
+    }
+    if (user != null) {
+      // Đã có tài khoản: lần sau đăng xuất sẽ quay về màn hình đăng nhập.
+      SettingsService.setGuestMode(false);
+    }
+    _user = user;
+    _userPreparation = _userPreparation.then((_) => _prepareUser(user));
+  }
+
+  Future<void> _prepareUser(User? user, {bool initial = false}) async {
+    if (!initial && mounted) {
+      setState(() => _isLoading = true);
+    }
+
+    await NotificationService.cancelAll();
+    await LocalDb.switchUser(user?.uid);
+    await ExpenseDb.switchUser(user?.uid);
+    NotificationService.setUser(user?.uid);
+    final tasks = await LocalDb.refreshPriorities();
+    await NotificationService.syncTasks(tasks);
+    // Không chờ mạng: đồng bộ chạy nền, ứng dụng dùng dữ liệu trên máy ngay.
+    await SyncService.start(user?.uid);
+
+    if (mounted) {
+      setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _authSubscription.cancel();
+    SettingsService.guestMode.removeListener(_onGuestModeChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    return _user == null && !SettingsService.guestMode.value
+        ? const LoginScreen()
+        : const RootScreen();
+  }
+}
