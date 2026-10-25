@@ -43,6 +43,19 @@ ENABLE_SPEECH_MODEL=false
 
 Verify the sender domain/address in Resend before sending confirmation emails.
 
+### Render setup
+
+Create a **Web Service** from the GitHub repository with:
+
+- Root Directory: `backend`
+- Runtime: `Python 3`
+- Build Command: `pip install -r requirements-email.txt`
+- Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1`
+
+Attach a persistent disk mounted at `/var/data`, then set
+`EMAIL_DATABASE_PATH=/var/data/email_monitor.sqlite3`. Render's ephemeral
+filesystem is not suitable for this SQLite database across restarts.
+
 Generate an encryption key once and keep it stable across deployments:
 
 ```powershell
