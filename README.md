@@ -11,7 +11,7 @@ Ung dung Flutter giup ghi lai cong viec, theo doi deadline va nhan thong bao nha
 - Sap xep theo deadline, uu tien hoac thoi gian tao.
 - Nhap cong viec bang giong noi khi thiet bi ho tro.
 - Them, doi lich hoac huy cong viec bang lenh nhanh tren man hinh chinh.
-- Theo doi email Inbox Gmail va xem tom tat khi backend da duoc cau hinh.
+- Luu title/snippet tu thong bao Gmail tren Android va xem digest 7 ngay tren may.
 - Luu du lieu cuc bo bang Hive.
 - Dong bo tep dinh kem qua Firebase Storage khi dang nhap; tep duoc cache tren
 - tung thiet bi de van mo duoc khi offline.
@@ -43,17 +43,15 @@ Rules gioi han doc/ghi tep trong thu muc theo UID tai khoan va kich thuoc moi te
 toi da 25 MiB. Tep da gan truoc khi dang nhap van o tren may; dang nhap va sua
 task (hoac gan lai tep) de day chung len Storage.
 
-## Gmail
+## Thong bao Gmail tren Android
 
-Email monitoring can backend FastAPI luon chay, Google OAuth client va pham vi
-`gmail.readonly`. Backend chi tong hop email trong Inbox moi den sau khi ket noi
-bang bo tom tat trich xuat tai backend; body goc khong duoc luu. Huong dan day du
-nam tai [backend/README.md](backend/README.md). Khi chay app tren Android emulator,
-cau hinh URL backend bang:
-
-```bash
-flutter run -d emulator-5554 --dart-define=EMAIL_API_BASE_URL=http://10.0.2.2:8000
-```
+Mo panel Gmail tren man hinh chinh va cap quyen **Notification access** trong
+Android Settings. App chi luu thong bao tu package Gmail, toi da 30 ngay, va
+tao digest 7 ngay tu title/snippet tren thiet bi; khong can Gmail OAuth, Resend
+hay Render cho tinh nang nay. Android cap quyen nay o muc notification listener
+he thong, nen app hien ro pham vi va chi xu ly package Gmail. Gmail can bat hien
+noi dung xem truoc de snippet co trong notification. iOS khong cho phep doc
+notification cua app khac.
 
 ## Yeu cau
 
