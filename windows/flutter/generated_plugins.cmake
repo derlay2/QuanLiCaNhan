@@ -4,9 +4,12 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   cloud_firestore
+  connectivity_plus
   firebase_auth
   firebase_core
   firebase_storage
+  flutter_edge_ai
+  flutter_tts
   record_windows
   speech_to_text_windows
 )

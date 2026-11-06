@@ -28,7 +28,12 @@ class GmailNotificationDigest {
           notification.receivedAt.isAfter(end)) {
         continue;
       }
-      unique[notification.id] = notification;
+      // Cùng một email có thể được đăng lại với nội dung dài hơn hoặc key khác,
+      // nên so sánh người gửi và phần đầu nội dung thay vì toàn bộ.
+      final opening = notification.body.length > 80
+          ? notification.body.substring(0, 80)
+          : notification.body;
+      unique['${notification.title}|$opening'] = notification;
     }
     final recent = unique.values.toList()
       ..sort((first, second) => second.receivedAt.compareTo(first.receivedAt));

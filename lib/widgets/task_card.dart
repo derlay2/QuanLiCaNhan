@@ -10,6 +10,7 @@ class TaskCard extends StatelessWidget {
     required this.onToggleCompleted,
     required this.onEdit,
     required this.onDelete,
+    this.onSpeak,
     super.key,
   });
 
@@ -17,6 +18,9 @@ class TaskCard extends StatelessWidget {
   final VoidCallback onToggleCompleted;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  /// Có thì hiện nút đọc to tên và hạn chót của công việc.
+  final VoidCallback? onSpeak;
 
   String _formatDateTime(DateTime dateTime) {
     final d = dateTime.day.toString().padLeft(2, '0');
@@ -58,12 +62,13 @@ class TaskCard extends StatelessWidget {
         side: BorderSide(color: Colors.black.withValues(alpha: 0.05)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 8, 12),
+        padding: const EdgeInsets.fromLTRB(14, 14, 4, 12),
         child: Row(
           children: [
             Checkbox(
               value: task.isCompleted,
               activeColor: const Color(0xFF25855A),
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onChanged: (_) => onToggleCompleted(),
             ),
             Expanded(
@@ -135,22 +140,56 @@ class TaskCard extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Sửa công việc',
-              onPressed: onEdit,
-              icon: Icon(Icons.edit_outlined, color: Colors.grey.shade600),
-            ),
-            IconButton(
-              tooltip: 'Xóa công việc',
-              onPressed: onDelete,
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                color: Colors.grey.shade600,
-              ),
+            // Xếp dọc để cột nội dung có đủ chiều ngang trên màn hình hẹp.
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onSpeak != null)
+                  _ActionIcon(
+                    tooltip: 'Đọc công việc',
+                    icon: Icons.volume_up_rounded,
+                    onPressed: onSpeak!,
+                  ),
+                _ActionIcon(
+                  tooltip: 'Sửa công việc',
+                  icon: Icons.edit_outlined,
+                  onPressed: onEdit,
+                ),
+                _ActionIcon(
+                  tooltip: 'Xóa công việc',
+                  icon: Icons.delete_outline_rounded,
+                  onPressed: onDelete,
+                ),
+              ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      iconSize: 20,
+      onPressed: onPressed,
+      icon: Icon(icon, color: Colors.grey.shade600),
     );
   }
 }

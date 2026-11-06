@@ -52,11 +52,12 @@ class DefaultFirebaseOptions {
     }
   }
 
+  // The API key is injected at build time from .env (see scripts/run_with_env.ps1).
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyBR7rZ3IrkiWxG9L9fD7ZS3RKXzNvMMdbA',
-    appId: '1:154792581835:android:e622c91cd6a71e5c74594e',
-    messagingSenderId: '154792581835',
-    projectId: 'quanlicanhan-dfcc0',
-    storageBucket: 'quanlicanhan-dfcc0.firebasestorage.app',
+    apiKey: String.fromEnvironment('FIREBASE_ANDROID_API_KEY'),
+    appId: String.fromEnvironment('FIREBASE_ANDROID_APP_ID'),
+    messagingSenderId: String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID'),
+    projectId: String.fromEnvironment('FIREBASE_PROJECT_ID'),
+    storageBucket: String.fromEnvironment('FIREBASE_STORAGE_BUCKET'),
   );
 }

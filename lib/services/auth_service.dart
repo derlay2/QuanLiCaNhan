@@ -4,8 +4,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 class AuthService {
   AuthService._();
 
-  static const _serverClientId =
-      '154792581835-mu2gth9abl5ie2lfj5m2sanm1u5die01.apps.googleusercontent.com';
+  // Injected at build time from .env (see scripts/run_with_env.ps1).
+  static const _serverClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
   static final FirebaseAuth _auth = FirebaseAuth.instance;
   static final GoogleSignIn _googleSignIn = GoogleSignIn.instance;
 

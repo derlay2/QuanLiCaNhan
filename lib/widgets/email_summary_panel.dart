@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../ai/email_summarizer.dart';
 import '../services/gmail_notification_service.dart';
+import '../services/local_assistant_llm.dart';
 import '../utils/gmail_notification_digest.dart';
 
 class EmailSummaryPanel extends StatefulWidget {
@@ -17,6 +19,8 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   bool _hasAccess = false;
   String? _error;
   List<GmailNotification> _notifications = [];
+  String _summary = '';
+  bool _summarizing = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -79,6 +83,38 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
           _error = error.toString();
           _isLoading = false;
         });
+      }
+    }
+  }
+
+  /// Tóm tắt bằng model trên máy. Nếu model lỗi hoặc không có nội dung,
+  /// hiển thị bản tóm tắt không cần model.
+  Future<void> _summarize() async {
+    final items = _digest.notifications;
+    setState(() {
+      _summarizing = true;
+      _summary = '';
+    });
+    try {
+      await for (final token in LocalAssistantLlm.reply(
+        EmailSummarizer.promptFor(items),
+        instruction: LocalAssistantLlm.emailInstruction,
+      )) {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _summary += token);
+      }
+      if (mounted && _summary.trim().isEmpty) {
+        setState(() => _summary = EmailSummarizer.plainSummary(items));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _summary = EmailSummarizer.plainSummary(items));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _summarizing = false);
       }
     }
   }
@@ -213,6 +249,21 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
                     dateLabel: _formatDate(item.receivedAt),
                   ),
               ],
+            ],
+            if (_hasAccess && _notifications.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: _summarizing ? null : _summarize,
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: Text(
+                  _summarizing ? 'Đang tóm tắt...' : 'Tóm tắt bằng trợ lý trên máy',
+                ),
+              ),
+              if (_summary.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(_summary, style: const TextStyle(height: 1.4)),
+                ),
             ],
             if (_isLoading)
               const Padding(

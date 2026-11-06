@@ -12,6 +12,8 @@ import org.json.JSONObject
 class GmailNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName != GMAIL_PACKAGE) return
+        // Gmail đăng thêm thông báo tổng hợp cho nhóm; bỏ qua để không lưu trùng email.
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
         val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -43,7 +45,12 @@ class GmailNotificationListener : NotificationListenerService() {
 
             for (index in 0 until existing.length()) {
                 val item = existing.optJSONObject(index) ?: continue
-                if (item.optLong("receivedAt") < cutoff || item.optString("id") == sbn.key) {
+                val sameEmail = item.optString("title") == title &&
+                    item.optString("body").take(OPENING_LENGTH) == body.take(OPENING_LENGTH)
+                if (item.optLong("receivedAt") < cutoff ||
+                    item.optString("id") == sbn.key ||
+                    sameEmail
+                ) {
                     continue
                 }
                 retained.put(item)
@@ -65,6 +72,7 @@ class GmailNotificationListener : NotificationListenerService() {
         private const val RECORDS_KEY = "records"
         private const val MAX_RECORDS = 500
         private const val MAX_FIELD_LENGTH = 5000
+        private const val OPENING_LENGTH = 80
         private const val RETENTION_MS = 30L * 24 * 60 * 60 * 1000
         private val cacheLock = Any()
 

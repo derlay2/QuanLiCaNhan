@@ -1,20 +1,19 @@
 import 'package:flutter/material.dart';
 
-import '../ai/habit_engine.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
-import '../widgets/suggestion_panel.dart';
+import '../services/vietnamese_tts.dart';
 import '../widgets/quick_schedule_panel.dart';
-import '../widgets/email_summary_panel.dart';
 import '../widgets/task_card.dart';
 import 'add_task_screen.dart';
 import 'health_plan_screen.dart';
 import 'settings_screen.dart';
 import 'statistics_screen.dart';
+import 'task_advisor_screen.dart';
 
 enum _DeadlineFilter { all, today, upcoming, overdue, noDeadline }
 
@@ -33,6 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _focusedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime _selectedCalendarDate = DateUtils.dateOnly(DateTime.now());
   final _searchController = TextEditingController();
+  final _tts = VietnameseTts();
   _DeadlineFilter _deadlineFilter = _DeadlineFilter.all;
   _TaskSort _taskSort = _TaskSort.deadline;
 
@@ -125,7 +125,26 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     LocalDb.externalChanges.removeListener(_reloadTasks);
     _searchController.dispose();
+    _tts.dispose();
     super.dispose();
+  }
+
+  Future<void> _speakTask(TaskModel task) async {
+    final due = task.dueDate;
+    final deadline = due == null
+        ? 'Không có hạn chót'
+        : 'Hạn chót ngày ${due.day} tháng ${due.month}, '
+              'lúc ${due.hour} giờ ${due.minute}';
+    final ok = await _tts.speak('${task.title}. $deadline');
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Máy chưa có giọng tiếng Việt để đọc'),
+          ),
+        );
+    }
   }
 
   @override
@@ -286,6 +305,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Trợ lý công việc',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => TaskAdvisorScreen(tasks: _tasks),
+              ),
+            ),
+            icon: const Icon(Icons.auto_awesome_outlined),
+          ),
           ValueListenableBuilder<SyncStatus>(
             valueListenable: SyncService.status,
             builder: (context, status, _) {
@@ -393,15 +421,6 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
           children: [
-            SuggestionPanel(
-              suggestions: HabitEngine.taskSuggestions(
-                HabitInput(
-                  now: DateTime.now(),
-                  tasks: _tasks,
-                  reminderMinutes: SettingsService.reminderMinutes,
-                ),
-              ),
-            ),
             Row(
               children: [
                 Expanded(
@@ -434,9 +453,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 16),
             QuickSchedulePanel(tasks: _tasks, onChanged: _reloadTasks),
-            const SizedBox(height: 12),
-            const EmailSummaryPanel(),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             TextField(
               controller: _searchController,
               onChanged: (_) => setState(() {}),
@@ -461,21 +478,32 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: const Text(
+                'Lịch tháng',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              children: [
+                const SizedBox(height: 8),
+                _ReminderCalendar(
+                  focusedMonth: _focusedMonth,
+                  selectedDate: _selectedCalendarDate,
+                  tasks: _tasks,
+                  onPreviousMonth: () => _changeMonth(-1),
+                  onNextMonth: () => _changeMonth(1),
+                  onDateSelected: _selectCalendarDate,
+                ),
+                const SizedBox(height: 14),
+                _SelectedDaySummary(
+                  date: _selectedCalendarDate,
+                  tasks: _selectedDayTasks,
+                ),
+              ],
+            ),
             const SizedBox(height: 20),
-            _ReminderCalendar(
-              focusedMonth: _focusedMonth,
-              selectedDate: _selectedCalendarDate,
-              tasks: _tasks,
-              onPreviousMonth: () => _changeMonth(-1),
-              onNextMonth: () => _changeMonth(1),
-              onDateSelected: _selectCalendarDate,
-            ),
-            const SizedBox(height: 14),
-            _SelectedDaySummary(
-              date: _selectedCalendarDate,
-              tasks: _selectedDayTasks,
-            ),
-            const SizedBox(height: 24),
             Row(
               children: [
                 Text(
@@ -604,6 +632,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onToggleCompleted: () => _toggleCompleted(task),
                     onEdit: () => _goToEditTask(task),
                     onDelete: () => _deleteTask(task),
+                    onSpeak: () => _speakTask(task),
                   ),
                 ),
               ),
@@ -689,30 +718,40 @@ class _ReminderCalendar extends StatelessWidget {
                 color: Color(0xFF176B87),
               ),
               const SizedBox(width: 8),
-              Text(
-                _monthNames[focusedMonth.month - 1],
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: _monthNames[focusedMonth.month - 1],
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      TextSpan(
+                        text: ' ${focusedMonth.year}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: Colors.grey.shade600,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: 4),
-              Text(
-                '${focusedMonth.year}',
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Colors.grey.shade600,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
               IconButton(
                 tooltip: 'Tháng trước',
+                visualDensity: VisualDensity.compact,
                 onPressed: onPreviousMonth,
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
               IconButton(
                 tooltip: 'Tháng sau',
+                visualDensity: VisualDensity.compact,
                 onPressed: onNextMonth,
                 icon: const Icon(Icons.chevron_right_rounded),
               ),
@@ -746,7 +785,7 @@ class _ReminderCalendar extends StatelessWidget {
               crossAxisCount: 7,
               mainAxisSpacing: 5,
               crossAxisSpacing: 5,
-              childAspectRatio: 1.05,
+              childAspectRatio: 0.8,
             ),
             itemBuilder: (context, index) {
               final dayNumber = index - leadingDays + 1;
@@ -836,10 +875,15 @@ class _ReminderCalendar extends StatelessWidget {
               _CalendarLegend(color: const Color(0xFFE08E0B), label: 'Có nhắc'),
               const SizedBox(width: 16),
               _CalendarLegend(color: const Color(0xFF25855A), label: 'Đã xong'),
-              const Spacer(),
-              Text(
-                'Chạm để xem ngày',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Chạm để xem ngày',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                ),
               ),
             ],
           ),

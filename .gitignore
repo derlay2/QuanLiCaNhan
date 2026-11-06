@@ -46,6 +46,7 @@ backend/data/
 *service-account*.json
 *firebase-adminsdk*.json
 credentials*.json
+android/app/google-services.json
 
 # Machine-specific Android SDK configuration
 /android/local.properties
