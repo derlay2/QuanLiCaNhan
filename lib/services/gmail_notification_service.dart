@@ -28,6 +28,32 @@ class GmailNotification {
   }
 }
 
+/// Ứng dụng có thể được theo dõi thông báo. Chỉ các app được bật mới được lưu.
+class NotificationSource {
+  const NotificationSource(this.packageName, this.label);
+
+  final String packageName;
+  final String label;
+
+  static const gmail = NotificationSource('com.google.android.gm', 'Gmail');
+
+  static const all = [
+    gmail,
+    NotificationSource('com.zing.zalo', 'Zalo'),
+    NotificationSource('com.facebook.orca', 'Messenger'),
+    NotificationSource('com.microsoft.office.outlook', 'Outlook'),
+  ];
+
+  static String labelFor(String packageName) {
+    for (final source in all) {
+      if (source.packageName == packageName) {
+        return source.label;
+      }
+    }
+    return packageName;
+  }
+}
+
 class GmailNotificationService {
   GmailNotificationService._();
 
@@ -41,16 +67,31 @@ class GmailNotificationService {
     await _channel.invokeMethod<void>('openNotificationAccessSettings');
   }
 
+  /// Các app đang được phép lưu thông báo.
+  static Future<Set<String>> getWatchedPackages() async {
+    final result = await _channel.invokeListMethod<String>(
+      'getWatchedPackages',
+    );
+    return {...?result};
+  }
+
+  static Future<void> setWatchedPackages(Set<String> packages) async {
+    await _channel.invokeMethod<void>('setWatchedPackages', {
+      'packages': packages.toList(),
+    });
+  }
+
+  /// Thông báo đã lưu của các app đang được theo dõi. Thông báo cũ của app
+  /// vừa bị tắt sẽ không hiện ra.
   static Future<List<GmailNotification>> getNotifications() async {
+    final watched = await getWatchedPackages();
     final result = await _channel.invokeListMethod<dynamic>(
       'getGmailNotifications',
     );
     return (result ?? const [])
         .whereType<Map<dynamic, dynamic>>()
         .map(GmailNotification.fromMap)
-        .where(
-          (notification) => notification.packageName == 'com.google.android.gm',
-        )
+        .where((notification) => watched.contains(notification.packageName))
         .toList();
   }
 

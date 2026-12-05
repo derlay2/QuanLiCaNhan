@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ai/health_coach.dart';
 import '../services/settings_service.dart';
+import '../widgets/workout_schedule_sheet.dart';
 
 class HealthPlanScreen extends StatefulWidget {
   const HealthPlanScreen({super.key});
@@ -25,6 +26,8 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
   HealthPlan? _plan;
   HealthProfile? _profile;
   bool _isSaving = false;
+  // Hỏi người dùng có muốn thêm lịch tập vào công việc không.
+  bool _offerTasks = true;
 
   @override
   void initState() {
@@ -109,6 +112,7 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
     setState(() {
       _profile = profile;
       _plan = HealthCoach.createPlan(profile);
+      _offerTasks = true;
       _isSaving = false;
     });
   }
@@ -132,6 +136,73 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
       _profile = null;
       _plan = null;
     });
+  }
+
+  Future<void> _openSchedule(HealthPlan plan) async {
+    final count = await showWorkoutScheduleSheet(
+      context,
+      plan: plan,
+      sessionMinutes: _profile!.sessionMinutes,
+    );
+    if (!mounted || count == null) {
+      return;
+    }
+    setState(() => _offerTasks = false);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(content: Text('Đã thêm $count buổi tập vào công việc')),
+      );
+  }
+
+  Widget _taskOffer(HealthPlan plan) {
+    if (!_offerTasks) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _offerTasks = true),
+          icon: const Icon(Icons.add_task_rounded),
+          label: const Text('Thêm lịch tập vào công việc'),
+        ),
+      );
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Thêm lịch tập vào danh sách công việc?',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Mỗi buổi tập trong 7 ngày tới sẽ thành một công việc. Trước khi '
+              'thêm, bạn sẽ thấy buổi nào trùng với công việc đã có.',
+              style: TextStyle(height: 1.4),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => setState(() => _offerTasks = false),
+                  child: const Text('Không'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => _openSchedule(plan),
+                  child: const Text('Có, xem lịch'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   String _genderLabel(HealthGender gender) => switch (gender) {
@@ -501,6 +572,8 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              _taskOffer(plan),
               const SizedBox(height: 12),
               Card(
                 margin: EdgeInsets.zero,

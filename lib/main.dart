@@ -13,6 +13,9 @@ import 'firebase_options.dart';
 import 'screens/alarm_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/alarm_service.dart';
+import 'ai/life_data.dart';
+import 'services/home_widget_service.dart';
+import 'utils/home_widget_snapshot.dart';
 import 'services/notification_service.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
@@ -35,6 +38,15 @@ Future<void> main() async {
   await NotificationService.init();
   await AlarmService.init();
   await LocalDb.init(userId: AuthService.currentUser?.uid);
+  HomeWidgetService.init();
+  // Widget đọc công việc, chi tiêu, ngân sách và hồ sơ sức khỏe. Khi bất kỳ
+  // dữ liệu nào đổi, bản chụp được dựng lại từ cùng một nguồn.
+  HomeWidgetService.snapshotBuilder = () =>
+      HomeWidgetSnapshot.fromData(LifeData.load(LocalDb.getAllTasks()));
+  ExpenseDb.changes.addListener(
+    () => unawaited(HomeWidgetService.requestRefresh()),
+  );
+  unawaited(HomeWidgetService.requestRefresh());
   await SuggestionFeedback.init();
   runApp(const MyApp());
 }

@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
 
+import '../ai/life_assistant.dart';
 import '../ai/task_advisor.dart';
 import '../models/task_model.dart';
 
@@ -9,10 +11,10 @@ import '../models/task_model.dart';
 /// Model (~490 MB) chỉ tải một lần khi dùng lần đầu, sau đó chạy offline.
 class LocalAssistantLlm {
   static const modelUrl =
-      'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/'
-      'qwen2.5-0.5b-instruct-q4_k_m.gguf';
+      'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/'
+      'qwen2.5-1.5b-instruct-q4_k_m.gguf';
 
-  static const modelId = 'qwen2.5-0.5b-instruct-q4_k_m';
+  static const modelId = 'qwen2.5-1.5b-instruct-q4_k_m';
 
   /// Chỉ dẫn cố định: model chỉ giải thích thứ tự đã cho, không tự đổi thứ tự.
   static const systemInstruction =
@@ -32,13 +34,22 @@ class LocalAssistantLlm {
     _initialized = true;
   }
 
+  /// Phần trăm tải model (null khi không tải). Giao diện đọc giá trị này để hiện tiến độ.
+  static final ValueNotifier<int?> downloadProgress = ValueNotifier<int?>(null);
+
   static Future<void> _ensureInstalled() async {
     await _initialize();
     // Gọi install để đặt model này làm active; model đã có sẵn thì không tải lại.
-    await FlutterEdgeAi.installModel(
-      modelType: ModelType.general,
-      fileType: ModelFileType.gguf,
-    ).fromNetwork(modelUrl).install();
+    try {
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.gguf,
+      ).fromNetwork(modelUrl).withProgress((percent) {
+        downloadProgress.value = percent;
+      }).install();
+    } finally {
+      downloadProgress.value = null;
+    }
   }
 
   /// Giải thích thứ tự công việc đã được [TaskAdvisor] tính sẵn.
@@ -51,6 +62,20 @@ class LocalAssistantLlm {
       'Bạn tóm tắt thông báo email cho người dùng. Chỉ trả lời bằng tiếng Việt. '
       'Chỉ dựa trên nội dung được cung cấp, không bịa thêm. '
       'Trả lời tối đa 4 gạch đầu dòng, ngắn gọn.';
+
+  /// Chỉ dẫn cho hỏi đáp: chỉ trả lời dựa trên dữ liệu đã cho.
+  static const assistantInstruction =
+      'Bạn là trợ lý cá nhân quản lý công việc, chi tiêu và kế hoạch tập luyện. '
+      'Chỉ trả lời bằng tiếng Việt, chỉ dựa trên dữ liệu được cung cấp, không bịa '
+      'thêm. Không đưa ra chẩn đoán y tế. Trả lời ngắn gọn, tối đa 3 câu.';
+
+  /// Trả lời câu hỏi [question] theo từng token, dựa trên [data].
+  static Stream<String> answer(String question, LifeData data) {
+    return reply(
+      LifeAssistant.promptFor(question, data),
+      instruction: assistantInstruction,
+    );
+  }
 
   /// Trả lời [prompt] theo từng token. Mỗi lần gọi nạp model, nên gọi ít lần.
   static Stream<String> reply(String prompt, {String? instruction}) async* {

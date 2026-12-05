@@ -220,19 +220,25 @@ class VoiceTaskParser {
       date = addDays(diff);
     }
 
+    // Dạng "ngày 15", "ngày 15 tháng 9", "ngày 15/9[/2026]" hoặc "15/9[/2026]".
     final dayMonth = text.take(
       _re(
-        r'(?:ngày|ngay)\s+(\d{1,2})(?:\s+(?:tháng|thang)\s+(\d{1,2}))?'
-        r'(?:\s+(?:năm|nam)\s+(\d{4}))?|(\d{1,2})/(\d{1,2})(?:/(\d{4}))?',
+        r'(?:(?:ngày|ngay)\s+(\d{1,2})(?:\s+(?:tháng|thang)\s+(\d{1,2}))?'
+        r'(?:\s+(?:năm|nam)\s+(\d{4}))?(?:/(\d{1,2})(?:/(\d{4}))?)?'
+        r'|(\d{1,2})/(\d{1,2})(?:/(\d{4}))?)',
       ),
     );
     if (dayMonth != null) {
-      final day = int.parse(dayMonth.group(1) ?? dayMonth.group(4)!);
+      final day = int.parse(dayMonth.group(1) ?? dayMonth.group(6)!);
       final month =
-          int.tryParse(dayMonth.group(2) ?? dayMonth.group(5) ?? '') ??
+          int.tryParse(
+            dayMonth.group(2) ?? dayMonth.group(4) ?? dayMonth.group(7) ?? '',
+          ) ??
           currentTime.month;
       final year =
-          int.tryParse(dayMonth.group(3) ?? dayMonth.group(6) ?? '') ??
+          int.tryParse(
+            dayMonth.group(3) ?? dayMonth.group(5) ?? dayMonth.group(8) ?? '',
+          ) ??
           currentTime.year;
       date = DateTime(year, month, day);
     }

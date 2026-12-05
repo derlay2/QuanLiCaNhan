@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 class GmailNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != GMAIL_PACKAGE) return
+        if (sbn.packageName !in watchedPackages(this)) return
         // Gmail đăng thêm thông báo tổng hợp cho nhóm; bỏ qua để không lưu trùng email.
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
@@ -70,6 +70,7 @@ class GmailNotificationListener : NotificationListenerService() {
         const val GMAIL_PACKAGE = "com.google.android.gm"
         private const val PREFERENCES = "gmail_notification_cache"
         private const val RECORDS_KEY = "records"
+        private const val WATCHED_KEY = "watched_packages"
         private const val MAX_RECORDS = 500
         private const val MAX_FIELD_LENGTH = 5000
         private const val OPENING_LENGTH = 80
@@ -110,6 +111,21 @@ class GmailNotificationListener : NotificationListenerService() {
                     preferences.edit().putString(RECORDS_KEY, retained.toString()).apply()
                 }
             }
+        }
+
+        /// Các app được phép lưu thông báo. Mặc định chỉ có Gmail; người dùng
+        /// bật thêm app khác trong màn hình trợ lý.
+        fun watchedPackages(context: Context): Set<String> {
+            val saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .getStringSet(WATCHED_KEY, null)
+            return saved?.toSet() ?: setOf(GMAIL_PACKAGE)
+        }
+
+        fun setWatchedPackages(context: Context, packages: Collection<String>) {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .edit()
+                .putStringSet(WATCHED_KEY, packages.toSet())
+                .apply()
         }
 
         fun clearCached(context: Context) {
