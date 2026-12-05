@@ -1,64 +1,51 @@
 # Quan Ly Ca Nhan
 
-Ung dung Flutter giup ghi lai cong viec, theo doi deadline va nhan thong bao nhac han.
+Ung dung Flutter giup ghi lai cong viec, theo doi deadline, quan ly chi tieu,
+lap ke hoach suc khoe va nhan thong bao nhac han. Du lieu luu tren may (Hive,
+ma hoa AES-256) va dong bo qua Firebase khi dang nhap.
 
 ## Tinh nang
 
-- Tao, sua, xoa va danh dau cong viec da hoan thanh.
-- Gan deadline theo ngay va gio.
-- Xem deadline tren lich thang, co dau danh ngay co cong viec.
-- Loc cong viec theo trang thai va tinh trang deadline.
-- Sap xep theo deadline, uu tien hoac thoi gian tao.
-- Nhap cong viec bang giong noi khi thiet bi ho tro.
-- Them, doi lich hoac huy cong viec bang lenh nhanh tren man hinh chinh.
+- Tao, sua, xoa va danh dau cong viec da hoan thanh; cong viec co checklist,
+  tep dinh kem va lich su chinh sua.
+- Gan deadline theo ngay va gio; xem deadline tren lich thang.
+- Loc theo trang thai va tinh trang deadline; sap xep theo deadline, uu tien hoac
+  thoi gian tao.
+- Nhap cong viec bang giong noi, bang lenh nhanh tren man hinh chinh, hoac tu
+  anh chup va tep lich `.ics` / bang tinh `.xlsx`.
+- Quan ly chi tieu theo thang co ngan sach.
+- Ke hoach the duc va suc khoe (cao, nang, muc tieu) tao lich tap tren may.
+- Tro ly chay tren may: cau hoi va du lieu cong viec khong gui len may chu. Model
+  ngon ngu duoc tai ve mot lan khi can (can mang lan dau).
 - Luu title/snippet tu thong bao Gmail tren Android va xem digest 7 ngay tren may.
-- Luu du lieu cuc bo bang Hive.
-- Dong bo tep dinh kem qua Firebase Storage khi dang nhap; tep duoc cache tren
-- tung thiet bi de van mo duoc khi offline.
-- Len lich thong bao nhac han tren Android.
-
-## Lenh nhanh
-
-O lenh tren man hinh chinh ho tro cac mau sau; app luon hien xem truoc va yeu
-cau xac nhan truoc khi thay doi du lieu:
-
-```text
-Them nop bao cao thu 3 luc 10 gio
-Doi hop nhom tu thu 3 sang thu 5 luc 9 gio
-Huy hop nhom
-```
-
-Lenh doi/huy can ten cong viec dang mo de tim. Neu trung nhieu cong viec, app
-se cho chon truoc khi hien xac nhan.
-
-## Dong bo tep dinh kem
-
-Bat Firebase Storage cho project, sau do trien khai rules:
-
-```bash
-firebase deploy --only storage
-```
-
-Rules gioi han doc/ghi tep trong thu muc theo UID tai khoan va kich thuoc moi tep
-toi da 25 MiB. Tep da gan truoc khi dang nhap van o tren may; dang nhap va sua
-task (hoac gan lai tep) de day chung len Storage.
-
-## Thong bao Gmail tren Android
-
-Mo panel Gmail tren man hinh chinh va cap quyen **Notification access** trong
-Android Settings. App chi luu thong bao tu package Gmail, toi da 30 ngay, va
-tao digest 7 ngay tu title/snippet tren thiet bi; khong can Gmail OAuth, Resend
-hay Render cho tinh nang nay. Android cap quyen nay o muc notification listener
-he thong, nen app hien ro pham vi va chi xu ly package Gmail. Gmail can bat hien
-noi dung xem truoc de snippet co trong notification. iOS khong cho phep doc
-notification cua app khac.
+- Len lich thong bao va bao thuc cho cong viec quan trong (Android).
 
 ## Yeu cau
 
-- Flutter 3.38.1 hoac moi hon.
-- Dart SDK 3.10.0 hoac moi hon.
-- Android Studio va Android SDK neu chay tren Android.
+- Flutter 3.47 hoac moi hon, kem Dart SDK theo `environment.sdk` trong `pubspec.yaml`
+  (hien tai `^3.12.0`).
+- Android Studio va Android SDK neu chay tren Android; JDK 17 de Gradle build.
 - Xcode neu build cho iOS/macOS.
+- Mot project Firebase (Auth, Firestore, Storage).
+
+## Cau hinh
+
+1. Tao project Firebase, bat Authentication (Email/Password va Google), Firestore
+   va Storage. Dat file cau hinh Android `android/app/google-services.json`. File
+   nay duoc git bo qua, khong commit.
+2. Trien khai rules:
+
+   ```bash
+   firebase deploy --only firestore:rules,storage
+   ```
+
+   `firestore.rules` chi cho moi nguoi dung doc/ghi `users/{uid}/tasks` va
+   `users/{uid}/expenses`. `storage.rules` gioi han tep trong thu muc theo UID va
+   toi da 25 MiB moi tep.
+3. Sao chep `.env.example` thanh `.env` va dien gia tri that. Cac bien
+   `FIREBASE_*` va `GOOGLE_SERVER_CLIENT_ID` duoc truyen vao luc build qua
+   `--dart-define`. Script `scripts/run_with_env.ps1` doc `.env` va chay app
+   (Windows PowerShell).
 
 ## Chay ung dung
 
@@ -67,17 +54,13 @@ flutter pub get
 flutter run
 ```
 
-Xem thiet bi dang ket noi:
+Voi Windows PowerShell va file `.env`:
 
-```bash
-flutter devices
+```powershell
+.\scripts\run_with_env.ps1 -d <device-id>
 ```
 
-Chay tren Android emulator cu the:
-
-```bash
-flutter run -d emulator-5554
-```
+Xem thiet bi dang ket noi: `flutter devices`.
 
 ## Kiem tra
 
@@ -86,9 +69,77 @@ flutter analyze
 flutter test
 ```
 
+CI (GitHub Actions, `.github/workflows/flutter.yml`) chay hai lenh tren moi
+push va pull request.
+
+## Phat hanh Android
+
+Tao khoa phat hanh (chi lam mot lan, giu an toan):
+
+```bash
+keytool -genkey -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+Tao `android/key.properties` (file nay duoc git bo qua):
+
+```properties
+storePassword=...
+keyPassword=...
+keyAlias=upload
+storeFile=../upload-keystore.jks
+```
+
+Khi thieu `key.properties`, ban release van build duoc nhung ky bang khoa debug
+va Gradle in canh bao. Khong phat hanh ban nhu vay.
+
+```bash
+flutter build appbundle --release
+```
+
+## Bao mat va quyen rieng tu
+
+- Hive (cong viec, chi tieu, cai dat, ho so suc khoe, phan hoi goi y) duoc ma
+  hoa AES-256. Khoa nam trong Android Keystore, qua `flutter_secure_storage`.
+  Box plaintext cu duoc chuyen sang ban ma hoa va xoa file cu o lan mo dau tien.
+- File Hive va khoa **khong** nam trong ban sao luu Android
+  (`res/xml/data_extraction_rules.xml`). Du lieu duoc khoi phuc tu Firestore khi
+  dang nhap lai.
+- Dang xuat: neu moi thay doi da duoc dong bo, cong viec va chi tieu cua tai
+  khoan do bi xoa khoi may. Neu con thay doi chua gui len, du lieu duoc giu lai
+  va se dong bo khi dang nhap lai.
+- Khong dung HTTP thuong (`usesCleartextTraffic="false"`).
+- Loi cua he thong thong bao duoc ghi log, khong lam hong thao tac luu cong viec.
+
+## Quyen Android
+
+| Quyen | Ly do |
+|---|---|
+| `POST_NOTIFICATIONS` | Hien thong bao nhac viec |
+| `SCHEDULE_EXACT_ALARM`, `USE_EXACT_ALARM` | Bao thuc dung gio |
+| `USE_FULL_SCREEN_INTENT` | Hien man hinh bao thuc khi dang khoa |
+| `RECORD_AUDIO` | Nhap cong viec bang giong noi |
+| `RECEIVE_BOOT_COMPLETED` | Dat lai nhac viec sau khi khoi dong lai may |
+| `FOREGROUND_SERVICE*`, `WAKE_LOCK`, `VIBRATE` | Phat chuong bao thuc |
+| `BIND_NOTIFICATION_LISTENER_SERVICE` | Doc thong bao Gmail (chi package Gmail, nguoi dung bat trong Settings) |
+
+## Thong bao Gmail tren Android
+
+Mo panel Gmail tren man hinh chinh va cap quyen **Notification access** trong
+Android Settings. App chi luu thong bao tu package Gmail, toi da 30 ngay, va tao
+digest 7 ngay tu title/snippet tren thiet bi. Khong can Gmail OAuth. Gmail can
+bat hien noi dung xem truoc de snippet co trong thong bao. iOS khong cho phep doc
+thong bao cua app khac.
+
+## Backend nhan dang giong noi (tuy chon)
+
+Thu muc `backend/` la API FastAPI dung PhoWhisper de phien am tieng Viet. **Hien
+tai app Flutter chua goi API nay**; nhan dang giong noi tren may dung
+`speech_to_text`. Chi cau hinh backend khi can thu nghiem PhoWhisper. Xem
+[backend/README.md](backend/README.md).
+
 ## Icon ung dung
 
-Icon nguon nam tai `Pic/Icon.png`. Sau khi thay icon nguon, chay lenh sau de sinh lai icon cho cac nen tang:
+Icon nguon nam tai `Pic/Icon.png`. Sau khi thay icon, chay:
 
 ```bash
 dart run flutter_launcher_icons
@@ -96,9 +147,15 @@ dart run flutter_launcher_icons
 
 ## Cau truc chinh
 
-- `lib/screens`: cac man hinh cua ung dung.
-- `lib/models`: model du lieu cong viec.
-- `lib/database`: luu tru du lieu cuc bo.
-- `lib/services`: thong bao va nhap giong noi.
-- `lib/widgets`: cac widget tai su dung.
+- `lib/main.dart`: khoi tao Firebase, Hive, thong bao va chuyen nguoi dung.
+- `lib/screens`: cac man hinh. `home_screen.dart` la man hinh chinh.
+- `lib/widgets`: widget dung chung; `lib/widgets/home` la cac widget cua man hinh chinh.
+- `lib/models`: model du lieu (Hive adapter sinh ra bang `build_runner`).
+- `lib/database`: kho Hive cuc bo (`local_db.dart`, `expense_db.dart`) va
+  `secure_boxes.dart` (ma hoa).
+- `lib/services`: dong bo Firestore, thong bao, bao thuc, Gmail, giong noi.
+- `lib/ai`: goi y, tro ly va ke hoach suc khoe (chay tren may).
+- `lib/utils`: parser, bo loc, dinh dang, import/export.
 - `test`: unit test va widget test.
+- `tool/spike`: ban thu nghiem LLM va TTS, khong thuoc ban app chinh.
+  Chay: `flutter run -t tool/spike/llm_spike_main.dart`.

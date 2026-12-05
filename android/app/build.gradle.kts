@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // START: FlutterFire Configuration
@@ -6,6 +8,13 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val releaseKeyPropertiesFile = rootProject.file("key.properties")
+val releaseKeyProps = Properties().apply {
+    if (releaseKeyPropertiesFile.exists()) {
+        releaseKeyPropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -34,11 +43,34 @@ android {
         versionName = flutter.versionName
     }
 
+    // Khoá phát hành đọc từ android/key.properties (đã được git bỏ qua). Mẫu:
+    //   storePassword=...
+    //   keyPassword=...
+    //   keyAlias=...
+    //   storeFile=../upload-keystore.jks   (đường dẫn tính từ android/app)
+    signingConfigs {
+        create("release") {
+            if (releaseKeyPropertiesFile.exists()) {
+                keyAlias = releaseKeyProps.getProperty("keyAlias")
+                keyPassword = releaseKeyProps.getProperty("keyPassword")
+                storeFile = file(releaseKeyProps.getProperty("storeFile"))
+                storePassword = releaseKeyProps.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (releaseKeyPropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                // Chưa có khoá phát hành: dùng khoá debug để `flutter run --release`
+                // chạy được trên máy dev. Không dùng bản này để phát hành.
+                logger.warn("android/key.properties chưa có: bản release đang ký bằng khoá debug.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
