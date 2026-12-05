@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/suggestion_feedback.dart';
@@ -5,7 +9,9 @@ import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
+import '../utils/ics_codec.dart';
 import '../utils/task_options.dart';
+import '../utils/app_log.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -151,6 +157,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return 'Trước $minutes phút';
   }
 
+  Future<void> _exportIcs() async {
+    final tasks = LocalDb.getAllTasks();
+    final withDeadline = tasks.where((task) => task.dueDate != null).toList();
+    if (withDeadline.isEmpty) {
+      _showMessage('Chưa có công việc nào có hạn chót để xuất.');
+      return;
+    }
+    final content = IcsCodec.encodeTasks(withDeadline);
+    try {
+      final saved = await FilePicker.saveFile(
+        fileName: 'cong-viec.ics',
+        bytes: Uint8List.fromList(utf8.encode(content)),
+        mimeType: 'text/calendar',
+      );
+      if (saved != null) {
+        _showMessage('Đã xuất ${withDeadline.length} công việc');
+      }
+    } catch (error, stackTrace) {
+      AppLog.error('settings_screen', error, stackTrace);
+      _showMessage('Không xuất được tệp lịch.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     const reminderOptions = [0, 15, 30, 60, 180, 1440, 2880];
@@ -258,6 +287,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text(
             'Gợi ý thông minh',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.event_available_outlined),
+              title: const Text('Xuất công việc ra lịch (.ics)'),
+              subtitle: const Text(
+                'Lưu các công việc thành tệp lịch để mở bằng ứng dụng lịch khác',
+              ),
+              onTap: _exportIcs,
+            ),
           ),
           const SizedBox(height: 12),
           Card(

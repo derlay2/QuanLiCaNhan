@@ -4,6 +4,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
+import '../utils/app_log.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -51,7 +52,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         _showError(_authErrorMessage(error));
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLog.error('login_screen', error, stackTrace);
       if (mounted) {
         _showError('Không thể kết nối đến dịch vụ đăng nhập');
       }
@@ -75,7 +77,8 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         _showError(_authErrorMessage(error));
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLog.error('login_screen', error, stackTrace);
       if (mounted) {
         _showError('Đăng nhập Google thất bại');
       }

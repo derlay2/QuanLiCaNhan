@@ -8,7 +8,10 @@ import '../services/attachment_service.dart';
 import '../services/settings_service.dart';
 import '../utils/task_options.dart';
 import '../utils/voice_task_parser.dart';
+import '../widgets/detection_chip.dart';
 import '../widgets/hold_to_talk_button.dart';
+import '../widgets/task_history_card.dart';
+import '../utils/app_log.dart';
 
 class AddTaskScreen extends StatefulWidget {
   const AddTaskScreen({this.task, super.key});
@@ -197,7 +200,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         _attachments.addAll(paths);
         _addedAttachments.addAll(paths);
       });
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLog.error('add_task_screen', error, stackTrace);
       if (mounted) {
         ScaffoldMessenger.of(
           context,
@@ -281,18 +285,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     Navigator.of(context).pop();
   }
 
-  String _formatDate(DateTime dateTime) {
-    final d = dateTime.day.toString().padLeft(2, '0');
-    final m = dateTime.month.toString().padLeft(2, '0');
-    final y = dateTime.year.toString();
-    return '$d/$m/$y';
-  }
-
-  String _formatDueDate(DateTime dateTime) {
-    final hour = dateTime.hour.toString().padLeft(2, '0');
-    final minute = dateTime.minute.toString().padLeft(2, '0');
-    return '${_formatDate(dateTime)} $hour:$minute';
-  }
+  String _formatDueDate(DateTime dateTime) => formatTaskDateTime(dateTime);
 
   @override
   Widget build(BuildContext context) {
@@ -580,7 +573,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
               ),
               if (widget.task != null && widget.task!.history.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                _buildHistory(widget.task!),
+                TaskHistoryCard(task: widget.task!),
               ],
             ],
           ),
@@ -592,12 +585,12 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   Widget _buildDetection(ParsedVoiceTask detected) {
     final chips = <Widget>[
       if (detected.dueDate != null)
-        _DetectionChip(
+        DetectionChip(
           icon: Icons.event_rounded,
           label: _formatDueDate(detected.dueDate!),
         ),
       if (detected.priority != null)
-        _DetectionChip(
+        DetectionChip(
           icon: Icons.bolt_rounded,
           label:
               'Ưu tiên ${detected.priority!.label}'
@@ -605,7 +598,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           color: detected.priority!.color,
         ),
       if (detected.dueDate != null || detected.useAlarm != null)
-        _DetectionChip(
+        DetectionChip(
           icon: (detected.useAlarm ?? _effectiveAlarm)
               ? Icons.alarm_rounded
               : Icons.notifications_none_rounded,
@@ -614,7 +607,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
               : 'Thông báo',
         ),
       if (detected.recurrence != null)
-        _DetectionChip(
+        DetectionChip(
           icon: Icons.repeat_rounded,
           label: detected.recurrence!.label,
         ),
@@ -834,72 +827,6 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildHistory(TaskModel task) {
-    final entries = task.history.reversed.toList();
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      child: ExpansionTile(
-        leading: const Icon(Icons.history_rounded),
-        title: const Text(
-          'Lịch sử chỉnh sửa',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: task.completedAt == null
-            ? null
-            : Text('Hoàn thành lúc ${_formatDueDate(task.completedAt!)}'),
-        children: entries
-            .map(
-              (entry) => ListTile(
-                dense: true,
-                title: Text(entry.description),
-                subtitle: Text(_formatDueDate(entry.at)),
-              ),
-            )
-            .toList(),
-      ),
-    );
-  }
-}
-
-class _DetectionChip extends StatelessWidget {
-  const _DetectionChip({
-    required this.icon,
-    required this.label,
-    this.color = const Color(0xFF176B87),
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: color,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

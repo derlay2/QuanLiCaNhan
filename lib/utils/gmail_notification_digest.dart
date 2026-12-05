@@ -15,27 +15,41 @@ class GmailNotificationDigest {
 
   List<GmailNotification> get highlights => notifications.take(5).toList();
 
+  /// Chỉ lấy thông báo từ các app trong [packages]. Mặc định là Gmail.
   static GmailNotificationDigest create(
     Iterable<GmailNotification> source, {
     DateTime? now,
+    Set<String> packages = const {'com.google.android.gm'},
   }) {
     final end = now ?? DateTime.now();
     final start = end.subtract(const Duration(days: 7));
-    final unique = <String, GmailNotification>{};
+    // Mỗi thông báo được nhận diện theo hai khóa: key hệ thống (id) và nội dung
+    // (người gửi + phần đầu nội dung). Hai thông báo trùng ở bất kỳ khóa nào
+    // đều được coi là một; bản đến sau sẽ thay thế bản đến trước.
+    final slots = <GmailNotification>[];
+    final slotByKey = <String, int>{};
     for (final notification in source) {
-      if (notification.packageName != 'com.google.android.gm' ||
+      if (!packages.contains(notification.packageName) ||
           notification.receivedAt.isBefore(start) ||
           notification.receivedAt.isAfter(end)) {
         continue;
       }
-      // Cùng một email có thể được đăng lại với nội dung dài hơn hoặc key khác,
-      // nên so sánh người gửi và phần đầu nội dung thay vì toàn bộ.
-      final opening = notification.body.length > 80
-          ? notification.body.substring(0, 80)
-          : notification.body;
-      unique['${notification.title}|$opening'] = notification;
+      final keys = _dedupeKeys(notification);
+      final existing = keys
+          .map((key) => slotByKey[key])
+          .whereType<int>()
+          .toSet();
+      final index = existing.isEmpty ? slots.length : existing.first;
+      if (existing.isEmpty) {
+        slots.add(notification);
+      } else {
+        slots[index] = notification;
+      }
+      for (final key in keys) {
+        slotByKey[key] = index;
+      }
     }
-    final recent = unique.values.toList()
+    final recent = slots.toList()
       ..sort((first, second) => second.receivedAt.compareTo(first.receivedAt));
     return GmailNotificationDigest(
       notifications: List.unmodifiable(recent),
@@ -43,4 +57,14 @@ class GmailNotificationDigest {
       to: end,
     );
   }
+}
+
+List<String> _dedupeKeys(GmailNotification notification) {
+  final opening = notification.body.length > 80
+      ? notification.body.substring(0, 80)
+      : notification.body;
+  return [
+    if (notification.id.isNotEmpty) 'id:${notification.id}',
+    'content:${notification.title}|$opening',
+  ];
 }

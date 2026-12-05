@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/speech_service.dart';
+import '../utils/app_log.dart';
 
 enum _TalkState { idle, listening, processing }
 
@@ -107,7 +108,8 @@ class _HoldToTalkButtonState extends State<HoldToTalkButton>
           }
         },
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLog.error('hold_to_talk_button', error, stackTrace);
       _reset();
       _showMessage('Không thể bắt đầu ghi âm');
     }
