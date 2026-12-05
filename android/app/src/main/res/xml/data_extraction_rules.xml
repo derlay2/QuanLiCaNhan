@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Dữ liệu Hive được mã hoá bằng khoá lưu trong Android Keystore. Khoá không
+  đi theo bản sao lưu, nên không đưa dữ liệu cục bộ và khoá vào sao lưu. Dữ
+  liệu công việc vẫn được khôi phục từ Firestore khi đăng nhập lại.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="app_flutter/" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="app_flutter/" />
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    </device-transfer>
+</data-extraction-rules>

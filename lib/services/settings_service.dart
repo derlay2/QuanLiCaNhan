@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../ai/health_coach.dart';
+import '../database/secure_boxes.dart';
+import 'home_widget_service.dart';
 
 class SettingsService {
   SettingsService._();
@@ -28,11 +32,11 @@ class SettingsService {
   /// `true` khi người dùng chọn dùng ứng dụng không cần tài khoản.
   static final ValueNotifier<bool> guestMode = ValueNotifier(false);
 
-  static Box<dynamic> get _box => Hive.box<dynamic>(_boxName);
+  static Box<dynamic> get _box => SecureBoxes.box<dynamic>(_boxName);
 
   static Future<void> init() async {
-    if (!Hive.isBoxOpen(_boxName)) {
-      await Hive.openBox<dynamic>(_boxName);
+    if (!SecureBoxes.isOpen(_boxName)) {
+      await SecureBoxes.open<dynamic>(_boxName);
     }
     guestMode.value =
         (_box.get(_guestModeKey, defaultValue: false) as bool?) ?? false;
@@ -69,6 +73,7 @@ class SettingsService {
 
   static Future<void> setMonthlyBudget(int amount) async {
     await _box.put(_monthlyBudgetKey, amount);
+    unawaited(HomeWidgetService.requestRefresh());
   }
 
   /// Hiện thẻ "Gợi ý cho bạn" dựa trên thói quen sử dụng.
@@ -133,6 +138,7 @@ class SettingsService {
     await _box.put(_healthSessionMinutesKey, profile.sessionMinutes);
     await _box.put(_healthEquipmentKey, profile.equipment.name);
     await _box.put(_healthMovementLimitKey, profile.movementLimit.name);
+    unawaited(HomeWidgetService.requestRefresh());
   }
 
   static Future<void> clearHealthProfile() async {
@@ -146,6 +152,7 @@ class SettingsService {
     await _box.delete(_healthSessionMinutesKey);
     await _box.delete(_healthEquipmentKey);
     await _box.delete(_healthMovementLimitKey);
+    unawaited(HomeWidgetService.requestRefresh());
   }
 
   static T _enumValue<T extends Enum>(

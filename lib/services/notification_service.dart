@@ -3,6 +3,7 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/task_model.dart';
+import '../utils/app_log.dart';
 import '../utils/task_options.dart';
 import 'alarm_service.dart';
 import 'settings_service.dart';
@@ -161,7 +162,17 @@ class NotificationService {
     await AlarmService.cancelAll();
   }
 
+  /// Đặt lại nhắc việc cho công việc. Lỗi của hệ thống thông báo chỉ được ghi
+  /// log, không làm hỏng thao tác lưu công việc của người dùng.
   static Future<void> scheduleForTask(TaskModel task) async {
+    try {
+      await _scheduleForTask(task);
+    } catch (error, stackTrace) {
+      AppLog.error('NotificationService.scheduleForTask', error, stackTrace);
+    }
+  }
+
+  static Future<void> _scheduleForTask(TaskModel task) async {
     await cancelForTask(task.id);
     if (!SettingsService.notificationsEnabled ||
         task.isCompleted ||
@@ -229,6 +240,14 @@ class NotificationService {
   }
 
   static Future<void> cancelForTask(String taskId) async {
+    try {
+      await _cancelForTask(taskId);
+    } catch (error, stackTrace) {
+      AppLog.error('NotificationService.cancelForTask', error, stackTrace);
+    }
+  }
+
+  static Future<void> _cancelForTask(String taskId) async {
     await _plugin.cancel(_notificationId(taskId, 1));
     await _plugin.cancel(_notificationId(taskId, 2));
     await _plugin.cancel(_notificationId(taskId, 3));

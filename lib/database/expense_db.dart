@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'secure_boxes.dart';
 import '../models/expense_model.dart';
 
 /// Kho thu chi trên máy (Hive), tách riêng theo tài khoản giống [LocalDb].
@@ -10,6 +11,7 @@ class ExpenseDb {
 
   static const _guestBoxName = 'expenses_guest';
   static String? _userId;
+  static String? _wipeOnSwitchUserId;
   static String _boxName = _guestBoxName;
 
   /// Gọi sau mỗi thay đổi do người dùng tạo ra trên máy này.
@@ -19,7 +21,7 @@ class ExpenseDb {
   /// Tăng lên sau mọi thay đổi (trên máy hoặc từ đồng bộ) để giao diện tải lại.
   static final ValueNotifier<int> changes = ValueNotifier(0);
 
-  static Box<ExpenseModel> get _box => Hive.box<ExpenseModel>(_boxName);
+  static Box<ExpenseModel> get _box => SecureBoxes.box<ExpenseModel>(_boxName);
 
   static String? get currentUserId => _userId;
 
@@ -29,18 +31,27 @@ class ExpenseDb {
     }
   }
 
+  /// Xoá dữ liệu chi tiêu của [uid] trên máy ngay khi người dùng chuyển khỏi tài khoản.
+  /// Chỉ dùng khi mọi thay đổi đã được đồng bộ lên mạng.
+  static void wipeOnSwitch(String uid) => _wipeOnSwitchUserId = uid;
+
   static Future<void> switchUser(String? userId) async {
     registerAdapter();
-    if (_userId == userId && Hive.isBoxOpen(_boxName)) {
+    if (_userId == userId && SecureBoxes.isOpen(_boxName)) {
       return;
     }
-    if (Hive.isBoxOpen(_boxName)) {
-      await Hive.box<ExpenseModel>(_boxName).close();
+    if (SecureBoxes.isOpen(_boxName)) {
+      await SecureBoxes.box<ExpenseModel>(_boxName).close();
+    }
+    final previousUserId = _userId;
+    if (previousUserId != null && previousUserId == _wipeOnSwitchUserId) {
+      await Hive.deleteBoxFromDisk(SecureBoxes.encryptedName(_boxName));
+      _wipeOnSwitchUserId = null;
     }
 
     _userId = userId;
     _boxName = 'expenses_${userId ?? 'guest'}';
-    await Hive.openBox<ExpenseModel>(_boxName);
+    await SecureBoxes.open<ExpenseModel>(_boxName);
     await _mergeGuestExpenses(userId);
     changes.value++;
   }
@@ -50,7 +61,7 @@ class ExpenseDb {
     if (userId == null) {
       return;
     }
-    final guestBox = await Hive.openBox<ExpenseModel>(_guestBoxName);
+    final guestBox = await SecureBoxes.open<ExpenseModel>(_guestBoxName);
     if (guestBox.isEmpty) {
       return;
     }
@@ -126,11 +137,13 @@ class ExpenseDb {
   /// Ghi bản nhận được từ máy khác. Không kích hoạt [onChanged].
   static Future<void> putFromRemote(ExpenseModel expense) async {
     await _box.put(expense.id, expense);
+    changes.value++;
   }
 
   /// Xóa theo yêu cầu từ máy khác. Không kích hoạt [onDeleted].
   static Future<void> deleteFromRemote(String id) async {
     await _box.delete(id);
+    changes.value++;
   }
 
   static void notifyExternalChange() => changes.value++;

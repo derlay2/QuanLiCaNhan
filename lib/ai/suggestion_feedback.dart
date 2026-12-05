@@ -1,5 +1,6 @@
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../database/secure_boxes.dart';
 import 'suggestion.dart';
 
 /// Ghi nhận phản hồi với gợi ý để ứng dụng tự điều chỉnh: gợi ý đã xử lý
@@ -14,15 +15,15 @@ class SuggestionFeedback {
   /// thay đổi theo hành động của người dùng.
   static const cooldown = Duration(days: 3);
 
-  static Box<dynamic> get _box => Hive.box<dynamic>(_boxName);
+  static Box<dynamic> get _box => SecureBoxes.box<dynamic>(_boxName);
 
   static Future<void> init() async {
-    if (!Hive.isBoxOpen(_boxName)) {
-      await Hive.openBox<dynamic>(_boxName);
+    if (!SecureBoxes.isOpen(_boxName)) {
+      await SecureBoxes.open<dynamic>(_boxName);
     }
   }
 
-  static bool get _ready => Hive.isBoxOpen(_boxName);
+  static bool get _ready => SecureBoxes.isOpen(_boxName);
 
   static int _count(String key) => (_box.get(key) as int?) ?? 0;
 

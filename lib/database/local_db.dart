@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../database/secure_boxes.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
+import '../services/home_widget_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
 import '../utils/priority_algorithm.dart';
@@ -16,6 +20,7 @@ class LocalDb {
   static const String _guestBoxName = 'tasks_guest';
   static String? _userId;
   static String _taskBoxName = _guestBoxName;
+  static String? _wipeOnSwitchUserId;
 
   /// Gọi sau mỗi thay đổi do người dùng tạo ra trên máy này.
   static void Function(TaskModel task)? onTaskChanged;
@@ -50,21 +55,30 @@ class LocalDb {
 
   static String get _boxName => _taskBoxName;
 
-  static Box<TaskModel> get _taskBox => Hive.box<TaskModel>(_boxName);
+  static Box<TaskModel> get _taskBox => SecureBoxes.box<TaskModel>(_boxName);
+
+  /// Xoá dữ liệu công việc của [uid] trên máy ngay khi chuyển khỏi tài khoản.
+  /// Chỉ dùng khi mọi thay đổi đã được đồng bộ lên mạng.
+  static void wipeOnSwitch(String uid) => _wipeOnSwitchUserId = uid;
 
   static Future<void> switchUser(String? userId) async {
-    if (_userId == userId && Hive.isBoxOpen(_taskBoxName)) {
+    if (_userId == userId && SecureBoxes.isOpen(_taskBoxName)) {
       return;
     }
 
-    if (Hive.isBoxOpen(_taskBoxName)) {
-      await Hive.box<TaskModel>(_taskBoxName).close();
+    if (SecureBoxes.isOpen(_taskBoxName)) {
+      await SecureBoxes.box<TaskModel>(_taskBoxName).close();
+    }
+    final previousUserId = _userId;
+    if (previousUserId != null && previousUserId == _wipeOnSwitchUserId) {
+      await Hive.deleteBoxFromDisk(SecureBoxes.encryptedName(_taskBoxName));
+      _wipeOnSwitchUserId = null;
     }
 
     _userId = userId;
     _taskBoxName = 'tasks_${userId ?? 'guest'}';
-    if (!Hive.isBoxOpen(_taskBoxName)) {
-      await Hive.openBox<TaskModel>(_taskBoxName);
+    if (!SecureBoxes.isOpen(_taskBoxName)) {
+      await SecureBoxes.open<TaskModel>(_taskBoxName);
     }
 
     await _migrateLegacyTasks(userId);
@@ -77,7 +91,7 @@ class LocalDb {
       return;
     }
 
-    final guestBox = await Hive.openBox<TaskModel>(_guestBoxName);
+    final guestBox = await SecureBoxes.open<TaskModel>(_guestBoxName);
     if (guestBox.isEmpty) {
       return;
     }
@@ -114,6 +128,7 @@ class LocalDb {
     }
     task.priorityScore = PriorityAlgorithm.calculatePriority(task);
     await _taskBox.put(task.id, task);
+    _publishWidget();
     await NotificationService.scheduleForTask(task);
   }
 
@@ -124,15 +139,22 @@ class LocalDb {
       return;
     }
     await _taskBox.delete(id);
+    _publishWidget();
     await NotificationService.cancelForTask(id);
     await AttachmentService.deleteFiles(existing.attachments);
   }
 
   static void notifyExternalChange() => externalChanges.value++;
 
+  /// Đẩy bản chụp mới xuống widget màn hình chính. Không chờ kết quả.
+  static void _publishWidget() {
+    unawaited(HomeWidgetService.requestRefresh());
+  }
+
   static Future<void> _saveChanged(TaskModel task) async {
     task.updatedAt = DateTime.now();
     await _taskBox.put(task.id, task);
+    _publishWidget();
     onTaskChanged?.call(task);
   }
 
@@ -141,9 +163,9 @@ class LocalDb {
       return;
     }
 
-    final legacyBox = Hive.isBoxOpen(_legacyTaskBoxName)
-        ? Hive.box<TaskModel>(_legacyTaskBoxName)
-        : await Hive.openBox<TaskModel>(_legacyTaskBoxName);
+    final legacyBox = SecureBoxes.isOpen(_legacyTaskBoxName)
+        ? SecureBoxes.box<TaskModel>(_legacyTaskBoxName)
+        : await SecureBoxes.open<TaskModel>(_legacyTaskBoxName);
     if (legacyBox.isEmpty || _taskBox.isNotEmpty) {
       return;
     }
@@ -396,6 +418,7 @@ class LocalDb {
   static Future<void> deleteTask(String id) async {
     final task = _taskBox.get(id);
     await _taskBox.delete(id);
+    _publishWidget();
     await NotificationService.cancelForTask(id);
     if (task != null) {
       onTaskDeleted?.call(id, List.of(task.attachmentStoragePaths));
@@ -414,6 +437,7 @@ class LocalDb {
       attachments.addAll(task.attachments);
     }
     await _taskBox.clear();
+    _publishWidget();
     await AttachmentService.deleteFiles(attachments);
   }
 }
