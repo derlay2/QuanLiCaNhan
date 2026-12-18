@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/task_model.dart';
 
-/// Các widget con của màn hình chính: lịch nhắc, tóm tắt ngày và bộ lọc.
+/// Các widget con của màn hình chính: lịch nhắc, tóm tắt ngày và trạng thái trống.
 class ReminderCalendar extends StatelessWidget {
   const ReminderCalendar({
     super.key,
@@ -393,39 +393,6 @@ class HomeSummaryTile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class HomeFilterChip extends StatelessWidget {
-  const HomeFilterChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onSelected(),
-      selectedColor: const Color(0xFF176B87),
-      labelStyle: TextStyle(
-        color: selected ? Colors.white : Colors.grey.shade700,
-        fontWeight: FontWeight.w600,
-      ),
-      side: BorderSide(
-        color: selected
-            ? Colors.transparent
-            : Colors.black.withValues(alpha: 0.08),
-      ),
-      showCheckmark: false,
     );
   }
 }

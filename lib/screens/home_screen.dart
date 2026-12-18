@@ -10,8 +10,8 @@ import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 import '../services/vietnamese_tts.dart';
 import '../widgets/deadline_import_sheet.dart';
+import '../widgets/home/home_assistant_chat.dart';
 import '../widgets/home/home_widgets.dart';
-import '../widgets/quick_schedule_panel.dart';
 import '../widgets/task_card.dart';
 import 'add_task_screen.dart';
 import 'health_plan_screen.dart';
@@ -308,6 +308,186 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  static const _statusLabels = ['Tất cả', 'Đang làm', 'Hoàn thành'];
+
+  bool get _hasExtraFilter =>
+      _deadlineFilter != _DeadlineFilter.all || _taskSort != _TaskSort.deadline;
+
+  /// Một hàng duy nhất: lọc theo trạng thái, và nút mở bộ lọc chi tiết.
+  Widget _buildTaskToolbar() {
+    return Row(
+      children: [
+        Expanded(
+          child: SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [
+              for (var i = 0; i < _statusLabels.length; i++)
+                ButtonSegment<int>(value: i, label: Text(_statusLabels[i])),
+            ],
+            selected: {_selectedFilter},
+            onSelectionChanged: (selection) =>
+                setState(() => _selectedFilter = selection.first),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.filledTonal(
+          tooltip: 'Lọc và sắp xếp',
+          onPressed: _showFilterSheet,
+          icon: Badge(
+            isLabelVisible: _hasExtraFilter,
+            child: const Icon(Icons.tune_rounded),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Bộ lọc hạn chót và thứ tự sắp xếp, đặt trong bottom sheet cho gọn màn hình.
+  Future<void> _showFilterSheet() {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          void update(VoidCallback change) {
+            setState(change);
+            setSheetState(() {});
+          }
+
+          Widget chip<T>(
+            String label,
+            T value,
+            T current,
+            ValueChanged<T> set,
+          ) {
+            return ChoiceChip(
+              label: Text(label),
+              selected: value == current,
+              onSelected: (_) => update(() => set(value)),
+            );
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Lọc và sắp xếp',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: _hasExtraFilter
+                            ? () => update(() {
+                                _deadlineFilter = _DeadlineFilter.all;
+                                _taskSort = _TaskSort.deadline;
+                              })
+                            : null,
+                        child: const Text('Đặt lại'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Hạn chót',
+                    style: TextStyle(
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      chip(
+                        'Tất cả',
+                        _DeadlineFilter.all,
+                        _deadlineFilter,
+                        (v) => _deadlineFilter = v,
+                      ),
+                      chip(
+                        'Quá hạn',
+                        _DeadlineFilter.overdue,
+                        _deadlineFilter,
+                        (v) => _deadlineFilter = v,
+                      ),
+                      chip(
+                        'Hôm nay',
+                        _DeadlineFilter.today,
+                        _deadlineFilter,
+                        (v) => _deadlineFilter = v,
+                      ),
+                      chip(
+                        'Sắp tới',
+                        _DeadlineFilter.upcoming,
+                        _deadlineFilter,
+                        (v) => _deadlineFilter = v,
+                      ),
+                      chip(
+                        'Không hạn chót',
+                        _DeadlineFilter.noDeadline,
+                        _deadlineFilter,
+                        (v) => _deadlineFilter = v,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Sắp xếp',
+                    style: TextStyle(
+                      color: Colors.grey.shade700,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      chip(
+                        'Hạn chót gần nhất',
+                        _TaskSort.deadline,
+                        _taskSort,
+                        (v) => _taskSort = v,
+                      ),
+                      chip(
+                        'Ưu tiên',
+                        _TaskSort.priority,
+                        _taskSort,
+                        (v) => _taskSort = v,
+                      ),
+                      chip(
+                        'Mới tạo trước',
+                        _TaskSort.newest,
+                        _taskSort,
+                        (v) => _taskSort = v,
+                      ),
+                      chip(
+                        'Cũ tạo trước',
+                        _TaskSort.oldest,
+                        _taskSort,
+                        (v) => _taskSort = v,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final completedCount = _tasks.where((task) => task.isCompleted).length;
@@ -333,15 +513,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'Trợ lý công việc',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => TaskAdvisorScreen(tasks: _tasks),
-              ),
-            ),
-            icon: const Icon(Icons.auto_awesome_outlined),
-          ),
           ValueListenableBuilder<SyncStatus>(
             valueListenable: SyncService.status,
             builder: (context, status, _) {
@@ -391,6 +562,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
                 await _reloadTasks();
               }
+              if (value == 'advisor' && context.mounted) {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TaskAdvisorScreen(tasks: _tasks),
+                  ),
+                );
+              }
               if (value == 'statistics' && context.mounted) {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -417,6 +595,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const PopupMenuDivider(),
+                const PopupMenuItem(
+                  value: 'advisor',
+                  child: Text('Trợ lý công việc'),
+                ),
                 const PopupMenuItem(
                   value: 'statistics',
                   child: Text('Thống kê'),
@@ -449,49 +631,21 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: HomeSummaryTile(
-                    label: 'Tổng công việc',
-                    value: '${_tasks.length}',
-                    icon: Icons.checklist_rounded,
-                    color: const Color(0xFF176B87),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: HomeSummaryTile(
-                    label: 'Đang làm',
-                    value: '$pendingCount',
-                    icon: Icons.timelapse_rounded,
-                    color: const Color(0xFFE08E0B),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: HomeSummaryTile(
-                    label: 'Hoàn thành',
-                    value: '$completedCount',
-                    icon: Icons.task_alt_rounded,
-                    color: const Color(0xFF25855A),
-                  ),
-                ),
-              ],
+            _SummaryLine(
+              pending: pendingCount,
+              completed: completedCount,
+              overdue: _tasks
+                  .where(
+                    (task) =>
+                        !task.isCompleted &&
+                        task.dueDate != null &&
+                        task.dueDate!.isBefore(DateTime.now()),
+                  )
+                  .length,
             ),
-            const SizedBox(height: 16),
-            QuickSchedulePanel(tasks: _tasks, onChanged: _reloadTasks),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () =>
-                    showDeadlineImportSheet(context, onChanged: _reloadTasks),
-                icon: const Icon(Icons.content_paste_go_rounded),
-                label: const Text('Nhập từ văn bản'),
-              ),
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
+            HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),
+            const SizedBox(height: 20),
             TextField(
               controller: _searchController,
               onChanged: (_) => setState(() {}),
@@ -520,6 +674,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: EdgeInsets.zero,
+              initiallyExpanded: false,
+              shape: const Border(),
+              collapsedShape: const Border(),
               title: const Text(
                 'Lịch tháng',
                 style: TextStyle(fontWeight: FontWeight.w800),
@@ -555,109 +712,16 @@ class _HomeScreenState extends State<HomeScreen> {
                   '${visibleTasks.length} mục',
                   style: TextStyle(color: Colors.grey.shade600),
                 ),
+                IconButton(
+                  tooltip: 'Nhập từ văn bản',
+                  onPressed: () =>
+                      showDeadlineImportSheet(context, onChanged: _reloadTasks),
+                  icon: const Icon(Icons.content_paste_go_rounded),
+                ),
               ],
             ),
             const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  HomeFilterChip(
-                    label: 'Tất cả',
-                    selected: _selectedFilter == 0,
-                    onSelected: () => setState(() => _selectedFilter = 0),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Đang làm',
-                    selected: _selectedFilter == 1,
-                    onSelected: () => setState(() => _selectedFilter = 1),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Hoàn thành',
-                    selected: _selectedFilter == 2,
-                    onSelected: () => setState(() => _selectedFilter = 2),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  HomeFilterChip(
-                    label: 'Hạn chót: Tất cả',
-                    selected: _deadlineFilter == _DeadlineFilter.all,
-                    onSelected: () =>
-                        setState(() => _deadlineFilter = _DeadlineFilter.all),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Quá hạn',
-                    selected: _deadlineFilter == _DeadlineFilter.overdue,
-                    onSelected: () => setState(
-                      () => _deadlineFilter = _DeadlineFilter.overdue,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Hôm nay',
-                    selected: _deadlineFilter == _DeadlineFilter.today,
-                    onSelected: () =>
-                        setState(() => _deadlineFilter = _DeadlineFilter.today),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Sắp tới',
-                    selected: _deadlineFilter == _DeadlineFilter.upcoming,
-                    onSelected: () => setState(
-                      () => _deadlineFilter = _DeadlineFilter.upcoming,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  HomeFilterChip(
-                    label: 'Không có hạn chót',
-                    selected: _deadlineFilter == _DeadlineFilter.noDeadline,
-                    onSelected: () => setState(
-                      () => _deadlineFilter = _DeadlineFilter.noDeadline,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: PopupMenuButton<_TaskSort>(
-                initialValue: _taskSort,
-                onSelected: (sort) => setState(() => _taskSort = sort),
-                itemBuilder: (context) => const [
-                  PopupMenuItem(
-                    value: _TaskSort.deadline,
-                    child: Text('Hạn chót gần nhất'),
-                  ),
-                  PopupMenuItem(
-                    value: _TaskSort.priority,
-                    child: Text('Sắp xếp theo ưu tiên'),
-                  ),
-                  PopupMenuItem(
-                    value: _TaskSort.newest,
-                    child: Text('Mới tạo trước'),
-                  ),
-                  PopupMenuItem(
-                    value: _TaskSort.oldest,
-                    child: Text('Cũ tạo trước'),
-                  ),
-                ],
-                child: TextButton.icon(
-                  onPressed: null,
-                  icon: const Icon(Icons.sort_rounded),
-                  label: Text(_sortLabel),
-                ),
-              ),
-            ),
+            _buildTaskToolbar(),
             const SizedBox(height: 14),
             if (visibleTasks.isEmpty)
               HomeEmptyState(hasTasks: _tasks.isNotEmpty)
@@ -688,11 +752,69 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
 
-  String get _sortLabel => switch (_taskSort) {
-    _TaskSort.deadline => 'Deadline',
-    _TaskSort.priority => 'Ưu tiên',
-    _TaskSort.newest => 'Mới tạo',
-    _TaskSort.oldest => 'Cũ tạo',
-  };
+/// Một dòng tóm tắt thay cho ba ô thống kê: đang làm, hoàn thành, quá hạn.
+class _SummaryLine extends StatelessWidget {
+  const _SummaryLine({
+    required this.pending,
+    required this.completed,
+    required this.overdue,
+  });
+
+  final int pending;
+  final int completed;
+  final int overdue;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            _stat(
+              Icons.timelapse_rounded,
+              '$pending',
+              'đang làm',
+              const Color(0xFFE08E0B),
+            ),
+            _stat(
+              Icons.task_alt_rounded,
+              '$completed',
+              'hoàn thành',
+              const Color(0xFF25855A),
+            ),
+            _stat(
+              Icons.warning_amber_rounded,
+              '$overdue',
+              'quá hạn',
+              const Color(0xFFC64B3C),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stat(IconData icon, String value, String label, Color color) {
+    return Expanded(
+      child: Row(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              '$value $label',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

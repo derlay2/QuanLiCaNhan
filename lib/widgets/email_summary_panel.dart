@@ -107,15 +107,19 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       _modelSummary = '';
     });
     try {
-      await for (final token in LocalAssistantLlm.reply(
-        EmailSummarizer.promptFor(_digest.notifications),
+      final prompt = EmailSummarizer.promptFor(_digest.notifications);
+      final checked = await LocalAssistantLlm.replyChecked(
+        prompt,
+        source: prompt,
         instruction: LocalAssistantLlm.emailInstruction,
-      )) {
-        if (!mounted) {
-          return;
-        }
-        setState(() => _modelSummary += token);
+      );
+      if (!mounted) {
+        return;
       }
+      setState(
+        () => _modelSummary =
+            checked ?? 'Không đủ chắc chắn để tóm tắt. Danh sách bên dưới vẫn đúng.',
+      );
     } catch (error, stackTrace) {
       AppLog.error('email_summary_panel', error, stackTrace);
       if (mounted) {

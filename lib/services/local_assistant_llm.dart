@@ -3,12 +3,13 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
 
 import '../ai/life_assistant.dart';
+import '../ai/llm_guard.dart';
 import '../ai/task_advisor.dart';
 import '../models/task_model.dart';
 
 /// Trợ lý AI chạy hoàn toàn trên máy (GGUF qua llama.cpp), không gọi API ngoài.
 ///
-/// Model (~490 MB) chỉ tải một lần khi dùng lần đầu, sau đó chạy offline.
+/// Model Qwen2.5 1.5B (~1.1 GB, Q4_K_M) chỉ tải một lần khi dùng lần đầu, sau đó chạy offline.
 class LocalAssistantLlm {
   static const modelUrl =
       'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/'
@@ -75,6 +76,24 @@ class LocalAssistantLlm {
       LifeAssistant.promptFor(question, data),
       instruction: assistantInstruction,
     );
+  }
+
+  /// Gom toàn bộ câu trả lời rồi kiểm tra ngày/giờ có nằm trong [source] không.
+  /// Trả về `null` nếu không bám dữ liệu, để giao diện hiện danh sách gốc.
+  static Future<String?> replyChecked(
+    String prompt, {
+    required String source,
+    String? instruction,
+  }) async {
+    final buffer = StringBuffer();
+    await for (final token in reply(prompt, instruction: instruction)) {
+      buffer.write(token);
+    }
+    final text = buffer.toString().trim();
+    if (text.isEmpty || !LlmGuard.isGrounded(text, source)) {
+      return null;
+    }
+    return text;
   }
 
   /// Trả lời [prompt] theo từng token. Mỗi lần gọi nạp model, nên gọi ít lần.

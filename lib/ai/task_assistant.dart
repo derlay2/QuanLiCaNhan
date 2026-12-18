@@ -32,7 +32,7 @@ class TaskAssistant {
       );
     }
 
-    if (_has(text, const ['hom nay'])) {
+    if (_has(text, const ['hom nay']) && _mentionsTask(text)) {
       final today = open
           .where((task) => _sameDay(task.dueDate, currentTime))
           .toList();
@@ -43,7 +43,7 @@ class TaskAssistant {
       );
     }
 
-    if (_has(text, const ['ngay mai'])) {
+    if (_has(text, const ['ngay mai']) && _mentionsTask(text)) {
       final tomorrow = open
           .where(
             (task) => _sameDay(
@@ -113,6 +113,14 @@ class TaskAssistant {
 
   static bool _has(String text, List<String> phrases) =>
       phrases.any((phrase) => text.contains(phrase));
+
+  /// Câu hỏi về ngày chỉ được trả lời bằng luật khi nhắc tới công việc, lịch,
+  /// hạn hoặc hỏi "có gì". "Hôm nay thời tiết thế nào?" không có từ nào trong số này.
+  static final _taskWord = RegExp(
+    r'\b(viec|cong viec|lich|han|deadline|co gi)\b',
+  );
+
+  static bool _mentionsTask(String text) => _taskWord.hasMatch(text);
 
   static bool _sameDay(DateTime? value, DateTime day) {
     if (value == null) {

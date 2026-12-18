@@ -30,20 +30,37 @@ class DeadlineExtractor {
   static final _sentenceBreak = RegExp(r'(?<=[.;!?])\s+');
 
   static List<DetectedDeadline> extract(String input, {DateTime? now}) =>
-      _collect(input.split(_lineBreak), now ?? DateTime.now());
+      _collect(
+        input.split(_lineBreak).map((line) => _Entry(text: line)),
+        now ?? DateTime.now(),
+      );
 
   /// Mỗi dòng bảng (ví dụ từ file Excel) là một đơn vị; các ô không rỗng được
-  /// nối lại bằng khoảng trắng.
+  /// nối lại bằng khoảng trắng để tìm ngày giờ. Tên công việc lấy từ ô chữ đầu
+  /// tiên của dòng, nên các cột như ghi chú hay số thứ tự không bị gộp vào tên.
   static List<DetectedDeadline> extractFromRows(
     List<List<String>> rows, {
     DateTime? now,
   }) {
-    final lines = [
+    final entries = [
       for (final row in rows)
-        row.where((cell) => cell.trim().isNotEmpty).join(' '),
+        if (row.any((cell) => cell.trim().isNotEmpty))
+          _Entry(
+            text: row
+                .where((cell) => cell.trim().isNotEmpty)
+                .map((cell) => cell.trim())
+                .join(' '),
+            titleCell: row
+                .map((cell) => cell.trim())
+                .firstWhere(_hasLetters, orElse: () => ''),
+          ),
     ];
-    return _collect(lines, now ?? DateTime.now());
+    return _collect(entries, now ?? DateTime.now());
   }
+
+  static final _letter = RegExp(r'[a-zA-ZÀ-ỹĐđ]');
+
+  static bool _hasLetters(String cell) => _letter.hasMatch(cell);
 
   /// Bỏ các công việc đã có cùng tên và cùng hạn chót, để nhập lại cùng một
   /// nguồn không tạo bản trùng.
@@ -65,25 +82,30 @@ class DeadlineExtractor {
       '${title.trim().toLowerCase()}|${dueDate.toIso8601String()}';
 
   static List<DetectedDeadline> _collect(
-    Iterable<String> lines,
+    Iterable<_Entry> entries,
     DateTime currentTime,
   ) {
     final results = <DetectedDeadline>[];
     final seen = <String>{};
 
-    for (final line in lines) {
-      final cleaned = line.replaceFirst(_bullet, '').trim();
+    for (final entry in entries) {
+      final cleaned = entry.text.replaceFirst(_bullet, '').trim();
       if (cleaned.isEmpty) {
         continue;
       }
-      for (final segment in cleaned.split(_sentenceBreak)) {
+      final segments = cleaned.split(_sentenceBreak);
+      for (final segment in segments) {
         final source = segment.trim();
         if (source.length < 3) {
           continue;
         }
         final parsed = VoiceTaskParser.parse(source, now: currentTime);
         final dueDate = parsed.dueDate;
-        final title = parsed.title.trim();
+        // Dòng bảng chỉ có một câu: lấy tên từ ô tiêu đề, không lấy cả dòng.
+        final hint = entry.titleCell;
+        final title = (segments.length == 1 && hint.isNotEmpty)
+            ? _titleOf(hint, currentTime, fallback: parsed.title)
+            : parsed.title.trim();
         // Bỏ câu không có ngày giờ, không có tên việc, hoặc đã trôi qua
         // (thường là tin nhắn cũ được dán lại).
         if (dueDate == null || title.isEmpty || dueDate.isBefore(currentTime)) {
@@ -102,4 +124,19 @@ class DeadlineExtractor {
     }
     return results;
   }
+}
+
+/// Một đơn vị đầu vào: một dòng văn bản, hoặc một dòng bảng Excel. Với dòng
+/// bảng, [titleCell] là ô chữ dùng làm tên công việc.
+class _Entry {
+  const _Entry({required this.text, this.titleCell = ''});
+
+  final String text;
+  final String titleCell;
+}
+
+/// Tên công việc lấy từ một ô; phần ngày giờ trong ô bị bỏ đi bởi parser.
+String _titleOf(String cell, DateTime now, {required String fallback}) {
+  final title = VoiceTaskParser.parse(cell, now: now).title.trim();
+  return title.isEmpty ? fallback.trim() : title;
 }

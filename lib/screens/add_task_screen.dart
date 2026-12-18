@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../ai/task_categorizer.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
@@ -50,6 +51,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   bool _priorityManual = false;
   bool _alarmManual = false;
   bool _recurrenceManual = false;
+  bool _categoryManual = false;
   bool _detectionApplied = false;
 
   bool get _isEditing => widget.task != null;
@@ -83,6 +85,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       _priorityManual = true;
       _alarmManual = true;
       _recurrenceManual = true;
+      _categoryManual = true;
     }
   }
 
@@ -110,6 +113,11 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     if (force || !_alarmManual) {
       _useAlarm = parsed.useAlarm ?? (force ? _useAlarm : null);
     }
+    if (force || !_categoryManual) {
+      _categoryId =
+          TaskCategorizer.suggest(parsed.title) ??
+          (force ? _categoryId : 'work');
+    }
     if (force || !_recurrenceManual) {
       _recurrence =
           parsed.recurrence ?? (force ? _recurrence : TaskRecurrence.none);
@@ -120,6 +128,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       _priorityManual = false;
       _alarmManual = false;
       _recurrenceManual = false;
+      _categoryManual = false;
     }
   }
 
@@ -372,6 +381,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
+                key: ValueKey('category-$_categoryId'),
                 initialValue: _categoryId,
                 decoration: InputDecoration(
                   filled: true,
@@ -398,7 +408,10 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                     .toList(),
                 onChanged: (value) {
                   if (value != null) {
-                    setState(() => _categoryId = value);
+                    setState(() {
+                      _categoryId = value;
+                      _categoryManual = true;
+                    });
                   }
                 },
               ),

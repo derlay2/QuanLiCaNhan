@@ -12,6 +12,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_edge_ai
   flutter_secure_storage_windows
   flutter_tts
+  local_auth_windows
   record_windows
   speech_to_text_windows
 )

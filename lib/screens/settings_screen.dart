@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -7,8 +8,11 @@ import 'package:flutter/material.dart';
 import '../ai/suggestion_feedback.dart';
 import '../database/expense_db.dart';
 import '../database/local_db.dart';
+import '../services/app_lock_service.dart';
+import '../services/backup_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
+import '../utils/backup_codec.dart';
 import '../utils/ics_codec.dart';
 import '../utils/task_options.dart';
 import '../utils/app_log.dart';
@@ -26,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _alarmForImportant;
   late int _alarmMinPriority;
   late bool _smartSuggestions;
+  late bool _appLock;
   bool? _hasPermission;
   bool? _canScheduleExact;
   int _pendingCount = 0;
@@ -38,6 +43,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _alarmForImportant = SettingsService.alarmForImportant;
     _alarmMinPriority = SettingsService.alarmMinPriority;
     _smartSuggestions = SettingsService.smartSuggestions;
+    _appLock = SettingsService.appLockEnabled;
     _loadPermission();
   }
 
@@ -76,6 +82,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'Đã hẹn thông báo sau 10 giây. Hãy khóa màn hình hoặc thoát app để thử',
     );
     await _loadPermission();
+  }
+
+  Future<void> _changeAppLock(bool enabled) async {
+    final available = await AppLockService.isAvailable();
+    if (!mounted) {
+      return;
+    }
+    if (!available) {
+      _showMessage(
+        'Máy chưa cài vân tay hoặc mã khóa màn hình nên không thể bật khóa.',
+      );
+      return;
+    }
+    // Phải xác thực trước khi bật hoặc tắt, để người khác không tắt được khóa.
+    final ok = await AppLockService.authenticate(
+      enabled ? 'Xác nhận bật khóa ứng dụng' : 'Xác nhận tắt khóa ứng dụng',
+    );
+    if (!ok || !mounted) {
+      return;
+    }
+    await SettingsService.setAppLockEnabled(enabled);
+    setState(() => _appLock = enabled);
   }
 
   Future<void> _changeAlarmForImportant(bool enabled) async {
@@ -155,6 +183,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return 'Trước ${minutes ~/ 60} giờ';
     }
     return 'Trước $minutes phút';
+  }
+
+  Future<void> _exportBackup() async {
+    try {
+      final content = BackupService.exportContent();
+      final saved = await FilePicker.saveFile(
+        fileName: 'sao-luu-quan-ly-ca-nhan.json',
+        bytes: Uint8List.fromList(utf8.encode(content)),
+        mimeType: 'application/json',
+      );
+      if (saved != null) {
+        _showMessage('Đã sao lưu dữ liệu');
+      }
+    } catch (error, stackTrace) {
+      AppLog.error('settings_screen', error, stackTrace);
+      _showMessage('Không sao lưu được dữ liệu.');
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (picked.isEmpty || picked.first.path == null) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Khôi phục dữ liệu?'),
+        content: const Text(
+          'Các công việc và khoản chi chưa có trên máy sẽ được thêm vào. '
+          'Mục đã có chỉ được thay bằng bản sao lưu nếu bản đó mới hơn. '
+          'Không mục nào bị xóa.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Khôi phục'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      final content = await File(picked.first.path!).readAsString();
+      final data = BackupCodec.decode(content);
+      final result = await BackupService.restore(data);
+      _showMessage(
+        'Công việc: thêm ${result.tasksRestored}, giữ ${result.tasksKept}. '
+        'Chi tiêu: thêm ${result.expensesRestored}, giữ ${result.expensesKept}.',
+      );
+    } on BackupFormatException catch (error) {
+      _showMessage(error.message);
+    } catch (error, stackTrace) {
+      AppLog.error('settings_screen', error, stackTrace);
+      _showMessage('Không khôi phục được dữ liệu.');
+    }
   }
 
   Future<void> _exportIcs() async {
@@ -285,6 +381,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 24),
           const Text(
+            'Bảo mật',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            margin: EdgeInsets.zero,
+            child: SwitchListTile.adaptive(
+              value: _appLock,
+              title: const Text('Khóa ứng dụng'),
+              subtitle: const Text(
+                'Yêu cầu vân tay hoặc mã khóa máy mỗi khi mở lại app. '
+                'Mặc định tắt.',
+              ),
+              secondary: const Icon(Icons.lock_outline_rounded),
+              onChanged: _changeAppLock,
+            ),
+          ),
+          const SizedBox(height: 24),
+          const Text(
             'Gợi ý thông minh',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
           ),
@@ -298,6 +413,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'Lưu các công việc thành tệp lịch để mở bằng ứng dụng lịch khác',
               ),
               onTap: _exportIcs,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('Sao lưu dữ liệu'),
+                  subtitle: const Text(
+                    'Lưu công việc và chi tiêu thành tệp .json (không gồm tệp đính kèm)',
+                  ),
+                  onTap: _exportBackup,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.restore_outlined),
+                  title: const Text('Khôi phục từ tệp sao lưu'),
+                  subtitle: const Text(
+                    'Thêm mục còn thiếu, không xóa mục nào trên máy',
+                  ),
+                  onTap: _restoreBackup,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../utils/app_log.dart';
 import '../utils/home_widget_snapshot.dart';
 
 /// Cầu nối với widget màn hình chính trên Android.
@@ -47,8 +48,10 @@ class HomeWidgetService {
     if (!_isAndroid || build == null) {
       return;
     }
-    final snapshot = build();
     try {
+      // Dựng snapshot cũng nằm trong try: khi gọi sớm (trước khi mở kho chi tiêu
+      // của người dùng) việc đọc dữ liệu có thể lỗi, và lỗi đó không được làm sập app.
+      final snapshot = build();
       await _channel.invokeMethod<void>(
         'updateSnapshot',
         jsonEncode(snapshot.toJson()),
@@ -57,6 +60,8 @@ class HomeWidgetService {
       // Widget chưa được thêm vào màn hình hoặc native chưa sẵn sàng.
     } on MissingPluginException {
       // Chạy trên môi trường test hoặc nền tảng không có native.
+    } catch (error, stackTrace) {
+      AppLog.error('HomeWidgetService.requestRefresh', error, stackTrace);
     }
   }
 

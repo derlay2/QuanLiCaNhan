@@ -16,6 +16,7 @@ class SettingsService {
   static const _alarmForImportantKey = 'alarm_for_important';
   static const _alarmMinPriorityKey = 'alarm_min_priority';
   static const _guestModeKey = 'guest_mode';
+  static const _appLockKey = 'app_lock_enabled';
   static const _monthlyBudgetKey = 'monthly_budget';
   static const _smartSuggestionsKey = 'smart_suggestions';
   static const _healthHeightCmKey = 'health_height_cm';
@@ -164,6 +165,14 @@ class SettingsService {
       (value) => value.name == name,
       orElse: () => fallback,
     );
+  }
+
+  /// Khóa ứng dụng bằng vân tay hoặc mã khóa máy. Mặc định tắt, người dùng tự bật.
+  static bool get appLockEnabled =>
+      (_box.get(_appLockKey, defaultValue: false) as bool?) ?? false;
+
+  static Future<void> setAppLockEnabled(bool enabled) async {
+    await _box.put(_appLockKey, enabled);
   }
 
   static Future<void> setGuestMode(bool enabled) async {

@@ -55,6 +55,9 @@ class _DeadlineImportSheet extends StatefulWidget {
 class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
   final _controller = TextEditingController();
   List<DetectedDeadline> _found = const [];
+
+  /// Số công việc nhận diện được nhưng đã có sẵn trong danh sách.
+  int _duplicateCount = 0;
   Set<int> _selected = {};
   bool _isSaving = false;
   String? _sourceLabel;
@@ -83,6 +86,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     final unseen = _unseen(found);
     setState(() {
       _sourceLabel = label;
+      _duplicateCount = found.length - unseen.length;
       _found = unseen;
       _selected = {for (var i = 0; i < unseen.length; i++) i};
     });
@@ -307,7 +311,9 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
             const SizedBox(height: 12),
             Text(
               _found.isEmpty
-                  ? 'Chưa nhận diện được công việc có ngày giờ.'
+                  ? (_duplicateCount > 0
+                        ? 'Tất cả $_duplicateCount công việc đã có trong danh sách.'
+                        : 'Chưa nhận diện được công việc có ngày giờ.')
                   : 'Nhận diện ${_found.length} công việc:',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),

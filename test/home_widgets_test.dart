@@ -3,25 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quan_ly_ca_nhan/widgets/home/home_widgets.dart';
 
 void main() {
-  testWidgets('bo loc goi callback khi duoc chon', (tester) async {
-    var taps = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: HomeFilterChip(
-            label: 'Hôm nay',
-            selected: false,
-            onSelected: () => taps++,
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Hôm nay'));
-    await tester.pump();
-    expect(taps, 1);
-  });
-
   testWidgets('trang thai trong hien thong bao phu hop', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: HomeEmptyState(hasTasks: false))),

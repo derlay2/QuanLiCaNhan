@@ -1,15 +1,31 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../utils/app_log.dart';
 import '../utils/task_options.dart';
 import 'alarm_service.dart';
 import 'settings_service.dart';
 
+/// Nút "Hoàn thành" trên thông báo công việc.
+const completeTaskActionId = 'complete_task';
+
+/// Nhận bấm nút khi app đang đóng hoặc chạy nền. Chạy trong isolate riêng,
+/// nên không đụng tới Hive: chỉ ghi yêu cầu vào tệp, app xử lý khi mở lại.
+@pragma('vm:entry-point')
+Future<void> onBackgroundNotificationResponse(NotificationResponse response) =>
+    NotificationService.recordCompletion(response);
+
 class NotificationService {
   NotificationService._();
+
+  static const _pendingFileName = 'pending_task_completions.txt';
 
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -26,6 +42,13 @@ class NotificationService {
         enableVibration: true,
         category: AndroidNotificationCategory.reminder,
         visibility: NotificationVisibility.public,
+        actions: [
+          AndroidNotificationAction(
+            completeTaskActionId,
+            'Hoàn thành',
+            cancelNotification: true,
+          ),
+        ],
       );
 
   static const DarwinNotificationDetails _iosDetails =
@@ -51,7 +74,14 @@ class NotificationService {
       android: AndroidInitializationSettings('@mipmap/ic_launcher'),
       iOS: DarwinInitializationSettings(),
     );
-    await _plugin.initialize(settings);
+    await _plugin.initialize(
+      settings,
+      onDidReceiveNotificationResponse: (response) {
+        unawaited(_onForegroundResponse(response));
+      },
+      onDidReceiveBackgroundNotificationResponse:
+          onBackgroundNotificationResponse,
+    );
     // Kênh cũ có thể đã bị hệ thống lưu với mức ưu tiên thấp; Android không
     // cho đổi cài đặt kênh đã tạo nên chuyển sang kênh mới.
     await _android?.deleteNotificationChannel('task_deadlines');
@@ -195,6 +225,7 @@ class NotificationService {
         reminderDate,
         _notificationDetails,
         androidScheduleMode: scheduleMode,
+        payload: _payloadFor(task.id),
       );
     }
 
@@ -217,6 +248,7 @@ class NotificationService {
           dueDate,
           _notificationDetails,
           androidScheduleMode: scheduleMode,
+          payload: _payloadFor(task.id),
         );
       }
     }
@@ -235,6 +267,7 @@ class NotificationService {
         overdueDate,
         _notificationDetails,
         androidScheduleMode: scheduleMode,
+        payload: _payloadFor(task.id),
       );
     }
   }
@@ -252,6 +285,101 @@ class NotificationService {
     await _plugin.cancel(_notificationId(taskId, 2));
     await _plugin.cancel(_notificationId(taskId, 3));
     await AlarmService.cancel(_notificationId(taskId, 2));
+  }
+
+  /// Payload mang theo người dùng và việc, để isolate nền tính đúng mã thông báo.
+  static String _payloadFor(String taskId) => '$_userNamespace|$taskId';
+
+  static Future<File> _pendingFile() async {
+    final directory = await getApplicationSupportDirectory();
+    return File('${directory.path}${Platform.pathSeparator}$_pendingFileName');
+  }
+
+  /// Ghi yêu cầu hoàn thành và hủy các thông báo còn lại của việc đó.
+  static Future<void> recordCompletion(NotificationResponse response) async {
+    if (response.actionId != completeTaskActionId) {
+      return;
+    }
+    final payload = response.payload;
+    final separator = payload?.indexOf('|') ?? -1;
+    if (payload == null || separator <= 0) {
+      return;
+    }
+    final namespace = payload.substring(0, separator);
+    final taskId = payload.substring(separator + 1);
+    final file = await _pendingFile();
+    await file.writeAsString(
+      '$namespace|$taskId\n',
+      mode: FileMode.append,
+      flush: true,
+    );
+    // Hủy các nhắc còn lại ngay, kể cả khi app chưa mở.
+    final previous = _userNamespace;
+    _userNamespace = namespace;
+    try {
+      await _plugin.cancel(_notificationId(taskId, 1));
+      await _plugin.cancel(_notificationId(taskId, 2));
+      await _plugin.cancel(_notificationId(taskId, 3));
+    } catch (error, stackTrace) {
+      AppLog.error('NotificationService.recordCompletion', error, stackTrace);
+    } finally {
+      _userNamespace = previous;
+    }
+  }
+
+  /// Áp dụng các yêu cầu hoàn thành đã ghi. Yêu cầu của tài khoản khác được
+  /// giữ lại cho lần đăng nhập sau.
+  static Future<void> processPendingCompletions() async {
+    final file = await _pendingFile();
+    if (!await file.exists()) {
+      return;
+    }
+    final lines = (await file.readAsLines()).where((l) => l.isNotEmpty);
+    final remaining = <String>[];
+    for (final line in lines) {
+      final separator = line.indexOf('|');
+      if (separator <= 0) {
+        continue;
+      }
+      final namespace = line.substring(0, separator);
+      final taskId = line.substring(separator + 1);
+      if (namespace != _userNamespace) {
+        remaining.add(line);
+        continue;
+      }
+      final task = LocalDb.getTask(taskId);
+      if (task != null && !task.isCompleted) {
+        await LocalDb.toggleCompleted(taskId);
+      }
+    }
+    await file.writeAsString(
+      remaining.isEmpty ? '' : '${remaining.join('\n')}\n',
+      flush: true,
+    );
+  }
+
+  static Future<void> _onForegroundResponse(
+    NotificationResponse response,
+  ) async {
+    try {
+      await recordCompletion(response);
+      await applyPendingCompletions();
+    } catch (error, stackTrace) {
+      AppLog.error(
+        'NotificationService.onForegroundResponse',
+        error,
+        stackTrace,
+      );
+    }
+  }
+
+  /// Áp dụng yêu cầu hoàn thành đang chờ, lỗi chỉ được ghi log.
+  static Future<void> applyPendingCompletions() async {
+    try {
+      await processPendingCompletions();
+    } catch (error, stackTrace) {
+      AppLog.error('NotificationService.applyPending', error, stackTrace);
+    }
   }
 
   static Future<void> syncTasks(Iterable<TaskModel> tasks) async {

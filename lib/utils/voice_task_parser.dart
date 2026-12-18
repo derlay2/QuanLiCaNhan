@@ -53,9 +53,17 @@ class VoiceTaskParser {
       r'\d{1,2}|mười một|muoi mot|mười hai|muoi hai|một|mot|hai|ba|bốn|bon|'
       r'năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin|mười|muoi';
 
+  /// "lịch nhắc ..." là cách nói của "nhắc ...": đổi về "nhắc" để nhận diện
+  /// đúng là thông báo và không để lại chữ "lịch" trong tên việc.
+  static final _calendarReminderPrefix = RegExp(
+    r'^\s*(?:lịch nhắc|lich nhac)\s+',
+    caseSensitive: false,
+    unicode: true,
+  );
+
   static ParsedVoiceTask parse(String input, {DateTime? now}) {
     final currentTime = now ?? DateTime.now();
-    final text = _Text(input);
+    final text = _Text(input.replaceFirst(_calendarReminderPrefix, 'nhắc '));
 
     // --- Lặp lại -----------------------------------------------------------
     TaskRecurrence? recurrence;
@@ -181,7 +189,7 @@ class VoiceTaskParser {
 
     final relativeDay = text.take(
       _re(
-        r'hôm nay|hom nay|ngày mai|ngay mai|ngày kia|ngay kia|ngày mốt|'
+        r'hôm nay|hom nay|ngày mai|ngay mai|mai|ngày kia|ngay kia|ngày mốt|'
         r'ngay mot|tuần sau|tuần tới|tuan sau|tuan toi',
       ),
     );
@@ -340,6 +348,25 @@ class VoiceTaskParser {
     );
   }
 
+  static final _addLead = RegExp(
+    r'^(?:(?:tôi|toi|mình|minh|em|tớ|to)\s+)?'
+    r'(?:(?:muốn|muon|cần|can|phải|phai)\s+)?'
+    r'(?:thêm|them|tạo|tao|ghi|đặt|dat)'
+    r'(?:\s+(?:lịch nhắc|lich nhac|lịch|lich|công việc|cong viec|việc|viec|'
+    r'nhắc nhở|nhac nho|nhắc|nhac))*'
+    r'(?:\s+|$)',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  static final _commandOnly = RegExp(
+    r'^(?:(?:tôi|toi|mình|minh|em|tớ|to)\s*)?'
+    r'(?:(?:muốn|muon|cần|can|phải|phai)\s*)?'
+    r'(?:(?:lịch nhắc|lich nhac|lịch|lich|nhắc|nhac|công việc|cong viec|việc|viec)\s*)*$',
+    caseSensitive: false,
+    unicode: true,
+  );
+
   static String _cleanTitle(String text, String fallback) {
     final connectors = RegExp(
       '^(?:\\s|[,.;:!?-]|(?:lúc|luc|vào|vao|trước|truoc|trong|sau|nữa|nua|'
@@ -351,6 +378,12 @@ class VoiceTaskParser {
     );
     var cleaned = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     cleaned = cleaned.replaceAll(connectors, '').trim();
+    // Bỏ cụm chỉ lệnh ở đầu: "tôi muốn thêm công việc", "thêm việc"...
+    cleaned = cleaned.replaceFirst(_addLead, '').trim();
+    // Chỉ còn từ chỉ lệnh thì không có tên việc, để người dùng nhập lại.
+    if (_commandOnly.hasMatch(cleaned)) {
+      return '';
+    }
     if (cleaned.isEmpty) {
       return fallback.trim();
     }

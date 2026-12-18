@@ -66,4 +66,35 @@ void main() {
     expect(remaining, hasLength(1));
     expect(remaining.single.dueDate, DateTime(2026, 9, 16, 9, 0));
   });
+
+  group('dong bang (Excel)', () {
+    final now = DateTime(2026, 12, 6, 12);
+
+    test('ten cong viec lay tu o chu, khong gop cot ghi chu', () {
+      final found = DeadlineExtractor.extractFromRows([
+        ['Nộp báo cáo thực tập', '10/12/2026 17:00', 'Gửi bản in'],
+      ], now: now);
+
+      expect(found.single.title, 'Nộp báo cáo thực tập');
+      expect(found.single.dueDate, DateTime(2026, 12, 10, 17));
+    });
+
+    test('bo qua cot so thu tu o dau dong', () {
+      final found = DeadlineExtractor.extractFromRows([
+        ['1', 'Đóng tiền học phí', '15/12/2026'],
+      ], now: now);
+
+      expect(found.single.title, 'Đóng tiền học phí');
+      expect(found.single.dueDate, DateTime(2026, 12, 15, 23, 59));
+    });
+
+    test('dong co nhieu cau van giu nguyen noi dung tung cau', () {
+      final found = DeadlineExtractor.extractFromRows([
+        ['Đọc sách. Nộp bài tập 20/12/2026 23:59'],
+      ], now: now);
+
+      expect(found, hasLength(1));
+      expect(found.single.title, 'Nộp bài tập');
+    });
+  });
 }
