@@ -1,4 +1,5 @@
 import '../models/task_model.dart';
+import 'vietnamese_text.dart';
 import 'voice_task_parser.dart';
 
 enum QuickScheduleAction { add, move, cancel, invalid }
@@ -119,18 +120,5 @@ class QuickScheduleCommandParser {
   static QuickScheduleCommand _invalid(String error) =>
       QuickScheduleCommand(action: QuickScheduleAction.invalid, error: error);
 
-  static String _fold(String value) {
-    const from =
-        'àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợ'
-        'ùúủũụưừứửữựỳýỷỹỵđ';
-    const to =
-        'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooo'
-        'uuuuuuuuuuuyyyyyd';
-    final buffer = StringBuffer();
-    for (final char in value.toLowerCase().split('')) {
-      final index = from.indexOf(char);
-      buffer.write(index == -1 ? char : to[index]);
-    }
-    return buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
+  static String _fold(String value) => foldVietnamese(value);
 }

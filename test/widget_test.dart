@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:quan_ly_ca_nhan/database/local_db.dart';
+import 'test_helpers.dart';
 import 'package:quan_ly_ca_nhan/screens/login_screen.dart';
 
 void main() {
   setUp(() async {
+    useMemoryKeyStore();
     final testPath = Directory.systemTemp.createTempSync(
       'quan_ly_ca_nhan_test_',
     );

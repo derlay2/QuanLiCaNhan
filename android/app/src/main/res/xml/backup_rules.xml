@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 trở xuống: loại trừ cùng dữ liệu như data_extraction_rules.xml. -->
+<full-backup-content>
+    <exclude domain="file" path="app_flutter/" />
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+</full-backup-content>

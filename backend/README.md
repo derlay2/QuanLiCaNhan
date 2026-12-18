@@ -27,13 +27,8 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 Check `http://127.0.0.1:8000/health` for status.
 
-For USB testing on Android, create a reverse port mapping before launching
-Flutter:
+Endpoint: `POST /transcribe`, nhan file WAV qua multipart (field `audio`).
 
-```powershell
-adb reverse tcp:8001 tcp:8000
-```
-
-The Flutter app can then reach `http://127.0.0.1:8001/transcribe`. For a
-physical phone over Wi-Fi, use the computer's LAN IP instead, for example
-`http://192.168.1.20:8000/transcribe`.
+**Luu y:** app Flutter hien tai chua goi endpoint nay; nhan dang giong noi tren
+may dung `speech_to_text`. Khi tich hop, app se can them cau hinh mang cho dia
+chi cuc bo (hoac dung HTTPS), vi ban release khong cho phep HTTP thuong.

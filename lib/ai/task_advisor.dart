@@ -63,6 +63,44 @@ class TaskAdvisor {
     return 'Nên làm theo thứ tự. ${steps.join('. ')}.';
   }
 
+  /// Lý do xếp thứ tự, tạo hoàn toàn từ luật: không dùng model nên không bịa.
+  static String explain(List<TaskModel> ranked, {DateTime? now}) {
+    if (ranked.isEmpty) {
+      return 'Không có công việc nào đang chờ.';
+    }
+    final current = now ?? DateTime.now();
+    final lines = [
+      for (var i = 0; i < ranked.length; i++)
+        '${i + 1}. ${ranked[i].title}: '
+            '${_reasons(ranked[i], current).join(', ')}.',
+    ];
+    return lines.join('\n');
+  }
+
+  static List<String> _reasons(TaskModel task, DateTime now) {
+    final reasons = <String>[];
+    final due = task.dueDate;
+    switch (PriorityAlgorithm.statusFor(task, now: now)) {
+      case PriorityStatus.overdue:
+        reasons.add('đã quá hạn ${_formatDue(due!)}');
+      case PriorityStatus.dueSoon:
+        reasons.add('còn ${_timeLeft(due!, now)} đến hạn ${_formatDue(due)}');
+      case PriorityStatus.normal:
+        reasons.add(
+          due == null ? 'không có hạn chót' : 'hạn ${_formatDue(due)}',
+        );
+    }
+    if (priorityFor(task.priorityLevel) == TaskPriority.high) {
+      reasons.add('ưu tiên Cao');
+    }
+    return reasons;
+  }
+
+  static String _timeLeft(DateTime due, DateTime now) {
+    final minutes = due.difference(now).inMinutes;
+    return minutes < 60 ? '$minutes phút' : '${minutes ~/ 60} giờ';
+  }
+
   static String _statusWord(TaskModel task) {
     return switch (PriorityAlgorithm.statusFor(task)) {
       PriorityStatus.overdue => 'quá hạn',

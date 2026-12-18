@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 import '../ai/habit_engine.dart';
 import '../ai/task_advisor.dart';
 import '../models/task_model.dart';
-import '../services/local_assistant_llm.dart';
+import 'assistant_chat_screen.dart';
 import '../services/settings_service.dart';
 import '../services/vietnamese_tts.dart';
 import '../widgets/email_summary_panel.dart';
 import '../widgets/suggestion_panel.dart';
 
-/// Thứ tự công việc do luật của app tính; trợ lý trên máy (nếu chạy được)
-/// chỉ giải thích thêm. Có thể đọc toàn bộ gợi ý bằng giọng nói.
+/// Thứ tự và lý do do luật của app tạo ra, không dùng model nên không bịa.
+/// Có thể đọc toàn bộ gợi ý bằng giọng nói.
 class TaskAdvisorScreen extends StatefulWidget {
   const TaskAdvisorScreen({required this.tasks, super.key});
 
@@ -32,41 +32,12 @@ class _TaskAdvisorScreenState extends State<TaskAdvisorScreen> {
       reminderMinutes: SettingsService.reminderMinutes,
     ),
   );
-  String _explanation = '';
-  String _status = '';
-  bool _busy = false;
+  late final String _explanation = TaskAdvisor.explain(_ranked);
 
   @override
   void dispose() {
     _tts.dispose();
     super.dispose();
-  }
-
-  Future<void> _askExplanation() async {
-    setState(() {
-      _busy = true;
-      _explanation = '';
-      _status = 'Đang nạp trợ lý trên máy. Lần đầu cần tải khoảng 490 MB.';
-    });
-    try {
-      var first = true;
-      await for (final token in LocalAssistantLlm.adviseTasks(widget.tasks)) {
-        if (first) {
-          first = false;
-          setState(() => _status = '');
-        }
-        setState(() => _explanation += token);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _status =
-            'Không chạy được trợ lý trên máy này. Thứ tự bên trên vẫn đúng.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _busy = false);
-      }
-    }
   }
 
   Future<void> _speak() async {
@@ -79,9 +50,7 @@ class _TaskAdvisorScreenState extends State<TaskAdvisorScreen> {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
-          const SnackBar(
-            content: Text('Máy chưa có giọng tiếng Việt để đọc'),
-          ),
+          const SnackBar(content: Text('Máy chưa có giọng tiếng Việt để đọc')),
         );
     }
   }
@@ -92,6 +61,15 @@ class _TaskAdvisorScreenState extends State<TaskAdvisorScreen> {
       appBar: AppBar(
         title: const Text('Trợ lý công việc'),
         actions: [
+          IconButton(
+            tooltip: 'Hỏi trợ lý',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AssistantChatScreen(tasks: widget.tasks),
+              ),
+            ),
+            icon: const Icon(Icons.chat_bubble_outline_rounded),
+          ),
           IconButton(
             tooltip: 'Đọc gợi ý',
             onPressed: _speak,
@@ -126,18 +104,10 @@ class _TaskAdvisorScreenState extends State<TaskAdvisorScreen> {
                 ),
               ),
           ],
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _busy || _ranked.isEmpty ? null : _askExplanation,
-            icon: const Icon(Icons.auto_awesome_outlined),
-            label: Text(_busy ? 'Đang giải thích...' : 'Hỏi trợ lý giải thích'),
-          ),
-          if (_status.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(_status),
-          ],
-          if (_explanation.isNotEmpty) ...[
-            const SizedBox(height: 16),
+          if (_ranked.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const _SectionTitle('Lý do'),
+            const SizedBox(height: 8),
             Text(_explanation, style: const TextStyle(height: 1.4)),
           ],
           if (_suggestions.isNotEmpty) ...[

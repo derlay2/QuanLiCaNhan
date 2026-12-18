@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../ai/life_data.dart';
 import '../database/local_db.dart';
+import '../models/task_model.dart';
+import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
 import '../utils/task_stats.dart';
 
@@ -104,6 +107,8 @@ class StatisticsScreen extends StatelessWidget {
           _StreakCard(streak: streak, bestStreak: bestStreak),
           const SizedBox(height: 12),
           _WeeklyChart(perDay: perDay, thisWeek: thisWeek),
+          const SizedBox(height: 12),
+          _LifeSection(tasks: tasks),
           const SizedBox(height: 12),
           Card(
             margin: EdgeInsets.zero,
@@ -346,6 +351,103 @@ class _WeeklyChart extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Chi tiêu tháng và buổi tập trong tuần, tính bằng [LifeStats] để khớp với
+/// widget và trợ lý hỏi đáp.
+class _LifeSection extends StatelessWidget {
+  const _LifeSection({required this.tasks});
+
+  final List<TaskModel> tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = LifeStats.compute(LifeData.load(tasks));
+    final budget = stats.monthlyBudget;
+    final ratio = budget > 0
+        ? (stats.monthSpent / budget).clamp(0.0, 1.0).toDouble()
+        : null;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Chi tiêu & sức khỏe',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            _LifeRow(
+              label: 'Chi tháng này',
+              value: formatMoney(stats.monthSpent),
+            ),
+            _LifeRow(
+              label: 'Tháng trước',
+              value: formatMoney(stats.lastMonthSpent),
+            ),
+            if (stats.topCategory != null)
+              _LifeRow(
+                label: 'Chi nhiều nhất',
+                value:
+                    '${stats.topCategory} (${formatMoney(stats.topCategoryAmount)})',
+              ),
+            if (ratio != null) ...[
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: ratio),
+              const SizedBox(height: 4),
+              Text(
+                stats.monthSpent <= budget
+                    ? 'Còn ${formatMoney(budget - stats.monthSpent)} trong ngân sách'
+                    : 'Vượt ngân sách ${formatMoney(stats.monthSpent - budget)}',
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+              ),
+            ],
+            const Divider(height: 24),
+            _LifeRow(
+              label: 'Buổi tập tuần này',
+              value: stats.workoutsPlanned > 0
+                  ? '${stats.workoutsThisWeek}/${stats.workoutsPlanned}'
+                  : 'Chưa có hồ sơ',
+            ),
+            if (stats.bmi != null)
+              _LifeRow(
+                label: 'BMI tham khảo',
+                value: '${stats.bmi!.toStringAsFixed(1)} · ${stats.bmiLabel}',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LifeRow extends StatelessWidget {
+  const _LifeRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,0 +1,28 @@
+name: Flutter
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Cai dat package
+        run: flutter pub get
+
+      - name: Phan tich tinh
+        run: flutter analyze
+
+      - name: Chay test
+        run: flutter test
+
+      - name: Kiem tra dinh dang
+        run: dart format --output=none --set-exit-if-changed lib test tool

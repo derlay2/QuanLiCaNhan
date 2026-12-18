@@ -4,8 +4,13 @@ import 'package:flutter/material.dart';
 import '../ai/email_summarizer.dart';
 import '../services/gmail_notification_service.dart';
 import '../services/local_assistant_llm.dart';
+import '../utils/deadline_extractor.dart';
 import '../utils/gmail_notification_digest.dart';
+import 'deadline_import_sheet.dart';
+import '../utils/app_log.dart';
 
+/// Thông báo từ điện thoại trên một thẻ gọn: chọn nguồn, tóm tắt 5 thông báo mới
+/// nhất, và mở từng thông báo để xem nội dung đầy đủ.
 class EmailSummaryPanel extends StatefulWidget {
   const EmailSummaryPanel({super.key});
 
@@ -13,20 +18,23 @@ class EmailSummaryPanel extends StatefulWidget {
   State<EmailSummaryPanel> createState() => _EmailSummaryPanelState();
 }
 
+enum _Menu { clear }
+
 class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     with WidgetsBindingObserver {
   bool _isLoading = true;
   bool _hasAccess = false;
   String? _error;
   List<GmailNotification> _notifications = [];
-  String _summary = '';
+  Set<String> _watched = {NotificationSource.gmail.packageName};
+  String _modelSummary = '';
   bool _summarizing = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   GmailNotificationDigest get _digest =>
-      GmailNotificationDigest.create(_notifications);
+      GmailNotificationDigest.create(_notifications, packages: _watched);
 
   @override
   void initState() {
@@ -66,6 +74,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     });
     try {
       final hasAccess = await GmailNotificationService.hasNotificationAccess();
+      final watched = hasAccess
+          ? await GmailNotificationService.getWatchedPackages()
+          : <String>{};
       final notifications = hasAccess
           ? await GmailNotificationService.getNotifications()
           : <GmailNotification>[];
@@ -74,6 +85,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       }
       setState(() {
         _hasAccess = hasAccess;
+        _watched = watched;
         _notifications = notifications;
         _isLoading = false;
       });
@@ -87,36 +99,74 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
-  /// Tóm tắt bằng model trên máy. Nếu model lỗi hoặc không có nội dung,
-  /// hiển thị bản tóm tắt không cần model.
+  /// Tóm tắt 5 thông báo mới nhất bằng model trên máy. Model chỉ viết lại từ
+  /// tiêu đề và 2 câu đầu, nên danh sách bên dưới luôn là nguồn đối chiếu.
   Future<void> _summarize() async {
-    final items = _digest.notifications;
     setState(() {
       _summarizing = true;
-      _summary = '';
+      _modelSummary = '';
     });
     try {
-      await for (final token in LocalAssistantLlm.reply(
-        EmailSummarizer.promptFor(items),
+      final prompt = EmailSummarizer.promptFor(_digest.notifications);
+      final checked = await LocalAssistantLlm.replyChecked(
+        prompt,
+        source: prompt,
         instruction: LocalAssistantLlm.emailInstruction,
-      )) {
-        if (!mounted) {
-          return;
-        }
-        setState(() => _summary += token);
+      );
+      if (!mounted) {
+        return;
       }
-      if (mounted && _summary.trim().isEmpty) {
-        setState(() => _summary = EmailSummarizer.plainSummary(items));
-      }
-    } catch (_) {
+      setState(
+        () => _modelSummary =
+            checked ?? 'Không đủ chắc chắn để tóm tắt. Danh sách bên dưới vẫn đúng.',
+      );
+    } catch (error, stackTrace) {
+      AppLog.error('email_summary_panel', error, stackTrace);
       if (mounted) {
-        setState(() => _summary = EmailSummarizer.plainSummary(items));
+        setState(
+          () => _modelSummary =
+              'Trợ lý trên máy không chạy được. Danh sách bên dưới vẫn đúng.',
+        );
       }
     } finally {
       if (mounted) {
         setState(() => _summarizing = false);
       }
     }
+  }
+
+  Future<void> _toggleSource(NotificationSource source, bool enabled) async {
+    final updated = {..._watched};
+    if (enabled) {
+      updated.add(source.packageName);
+    } else {
+      updated.remove(source.packageName);
+    }
+    await GmailNotificationService.setWatchedPackages(updated);
+    await _refresh();
+  }
+
+  /// Mở sheet để người dùng chọn hạn chót cần thêm. Không tự tạo công việc.
+  void _findDeadlines() {
+    final found = DeadlineExtractor.extractFromRows([
+      for (final item in _digest.notifications) [item.title, item.body],
+    ]);
+    if (found.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Không tìm thấy hạn chót trong thông báo.'),
+          ),
+        );
+      return;
+    }
+    showDeadlineImportSheet(
+      context,
+      onChanged: () async {},
+      initial: found,
+      sourceLabel: 'Thông báo điện thoại',
+    );
   }
 
   Future<void> _openAccessSettings() async {
@@ -133,10 +183,10 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Xóa dữ liệu thông báo Gmail?'),
+        title: const Text('Xóa thông báo đã lưu?'),
         content: const Text(
-          'Các thông báo Gmail đã lưu trên thiết bị này sẽ bị xóa. '
-          'Quyền Notification access không bị thay đổi.',
+          'Các thông báo đã lưu trên thiết bị này sẽ bị xóa. '
+          'Quyền truy cập thông báo không bị thay đổi.',
         ),
         actions: [
           TextButton(
@@ -145,7 +195,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Xóa dữ liệu'),
+            child: const Text('Xóa'),
           ),
         ],
       ),
@@ -157,137 +207,118 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     await _refresh();
   }
 
-  String _formatDate(DateTime date) {
+  void _showFull(GmailNotification item) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(item.title.isEmpty ? '(Không có tiêu đề)' : item.title),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${NotificationSource.labelFor(item.packageName)} · '
+                '${_fullDate(item.receivedAt)}',
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                item.body.isEmpty
+                    ? 'Ứng dụng này không cung cấp nội dung xem trước.'
+                    : item.body,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _two(int value) => value.toString().padLeft(2, '0');
+
+  /// Giờ nếu là hôm nay, ngày/tháng nếu khác.
+  String _shortTime(DateTime date) {
     final local = date.toLocal();
-    final day = local.day.toString().padLeft(2, '0');
-    final month = local.month.toString().padLeft(2, '0');
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$day/$month/${local.year} · $hour:$minute';
+    final now = DateTime.now();
+    final isToday =
+        local.year == now.year &&
+        local.month == now.month &&
+        local.day == now.day;
+    return isToday
+        ? '${_two(local.hour)}:${_two(local.minute)}'
+        : '${_two(local.day)}/${_two(local.month)}';
+  }
+
+  String _fullDate(DateTime date) {
+    final local = date.toLocal();
+    return '${_two(local.day)}/${_two(local.month)}/${local.year} '
+        '${_two(local.hour)}:${_two(local.minute)}';
   }
 
   @override
   Widget build(BuildContext context) {
     final digest = _digest;
+    final shown = digest.highlights;
+    final hidden = digest.count - shown.length;
+
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.mark_email_unread_outlined),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    'Gmail trên điện thoại',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (_hasAccess && _notifications.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Xóa thông báo đã lưu',
-                    onPressed: _clearLocalData,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
-                IconButton(
-                  tooltip: 'Cập nhật thông báo',
-                  onPressed: _isLoading ? null : _refresh,
-                  icon: _isLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                ),
-              ],
-            ),
-            if (!_isAndroid)
-              const Text('Đọc thông báo Gmail chỉ được hỗ trợ trên Android.')
-            else if (!_hasAccess && !_isLoading) ...[
-              const Text(
-                'Bật Notification access để lưu title và nội dung xem trước '
-                'của thông báo Gmail trên thiết bị này.',
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton.tonalIcon(
-                  onPressed: _openAccessSettings,
-                  icon: const Icon(Icons.notifications_active_outlined),
-                  label: const Text('Mở cài đặt quyền'),
-                ),
-              ),
-            ] else if (_hasAccess) ...[
-              Text(
-                '${digest.count} thông báo Gmail trong 7 ngày gần nhất',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Tổng hợp từ thông tin xem trước Gmail cung cấp. '
-                'Dữ liệu chỉ lưu trên thiết bị.',
-                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
-              ),
-              if (digest.highlights.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 10),
-                  child: Text(
-                    'Chưa có thông báo Gmail trong khoảng thời gian này. '
-                    'Hãy bật xem trước nội dung trong Gmail nếu muốn thấy snippets.',
-                  ),
-                )
-              else ...[
-                const Divider(height: 20),
-                for (final item in digest.highlights)
-                  _GmailNotificationTile(
-                    notification: item,
-                    dateLabel: _formatDate(item.receivedAt),
-                  ),
-              ],
-            ],
-            if (_hasAccess && _notifications.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              FilledButton.tonalIcon(
-                onPressed: _summarizing ? null : _summarize,
-                icon: const Icon(Icons.auto_awesome_outlined),
-                label: Text(
-                  _summarizing ? 'Đang tóm tắt...' : 'Tóm tắt bằng trợ lý trên máy',
-                ),
-              ),
-              if (_summary.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(_summary, style: const TextStyle(height: 1.4)),
-                ),
-            ],
+            _header(digest.count),
             if (_isLoading)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 10),
-                child: LinearProgressIndicator(),
+                padding: EdgeInsets.only(top: 6, right: 8),
+                child: LinearProgressIndicator(minHeight: 2),
               ),
+            const SizedBox(height: 4),
+            if (!_isAndroid)
+              _hint('Chỉ đọc được trên Android.')
+            else if (!_hasAccess && !_isLoading)
+              _needAccess()
+            else if (_hasAccess) ...[
+              _sourceChips(),
+              const SizedBox(height: 6),
+              if (shown.isEmpty)
+                _hint('Chưa có thông báo trong 7 ngày. Chọn ứng dụng ở trên.')
+              else ...[
+                _actions(),
+                if (_summarizing || _modelSummary.isNotEmpty) _summaryBox(),
+                const SizedBox(height: 2),
+                for (final item in shown) _row(item),
+                if (hidden > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '+ $hidden thông báo khác',
+                      style: TextStyle(
+                        color: Colors.grey.shade700,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
+            ],
             if (_error case final error?)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   error,
-                  maxLines: 3,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.red.shade700),
-                ),
-              ),
-            if (_isAndroid)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Text(
-                  'Android cấp quyền đọc thông báo ở mức hệ thống. '
-                  'Ứng dụng chỉ lưu thông báo từ Gmail, tối đa 30 ngày, '
-                  'và không gửi chúng lên máy chủ.',
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 12),
                 ),
               ),
           ],
@@ -295,39 +326,180 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       ),
     );
   }
-}
 
-class _GmailNotificationTile extends StatelessWidget {
-  const _GmailNotificationTile({
-    required this.notification,
-    required this.dateLabel,
-  });
-
-  final GmailNotification notification;
-  final String dateLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(bottom: 12),
-      title: Text(
-        notification.title.isEmpty ? '(Không có tiêu đề)' : notification.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w600),
-      ),
-      subtitle: Text(dateLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+  Widget _header(int count) {
+    return Row(
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
+        const Icon(Icons.mark_email_unread_outlined, size: 20),
+        const SizedBox(width: 8),
+        const Expanded(
           child: Text(
-            notification.body.isEmpty
-                ? 'Gmail không cung cấp nội dung xem trước cho thông báo này.'
-                : notification.body,
+            'Thông báo điện thoại',
+            style: TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
+        if (_hasAccess && count > 0)
+          Text(
+            '$count · 7 ngày',
+            style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+          ),
+        IconButton(
+          tooltip: 'Cập nhật',
+          visualDensity: VisualDensity.compact,
+          onPressed: _isLoading ? null : _refresh,
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+        ),
+        if (_hasAccess && _notifications.isNotEmpty)
+          PopupMenuButton<_Menu>(
+            tooltip: 'Thêm',
+            icon: const Icon(Icons.more_vert, size: 20),
+            onSelected: (_) => _clearLocalData(),
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: _Menu.clear,
+                child: Text('Xóa thông báo đã lưu'),
+              ),
+            ],
+          ),
       ],
+    );
+  }
+
+  Widget _hint(String text) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Text(text, style: const TextStyle(fontSize: 13)),
+  );
+
+  Widget _needAccess() {
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'Cho phép đọc thông báo để xem tin từ Gmail, Zalo, Messenger.',
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonal(
+          onPressed: _openAccessSettings,
+          child: const Text('Cấp quyền'),
+        ),
+      ],
+    );
+  }
+
+  Widget _sourceChips() {
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final source in NotificationSource.all)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                visualDensity: VisualDensity.compact,
+                label: Text(source.label),
+                selected: _watched.contains(source.packageName),
+                onSelected: (value) => _toggleSource(source, value),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions() {
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.tonalIcon(
+            onPressed: _summarizing ? null : _summarize,
+            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+            label: Text(
+              _summarizing ? 'Đang tóm tắt...' : 'Tóm tắt 5 mới nhất',
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        TextButton.icon(
+          onPressed: _findDeadlines,
+          icon: const Icon(Icons.event_available_outlined, size: 18),
+          label: const Text('Hạn chót'),
+        ),
+      ],
+    );
+  }
+
+  Widget _summaryBox() {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEAF4F7),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _summarizing && _modelSummary.isEmpty
+                ? 'Đang đọc thông báo...'
+                : _modelSummary,
+            style: const TextStyle(height: 1.4, fontSize: 13),
+          ),
+          if (!_summarizing && _modelSummary.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Trợ lý trên máy, có thể sai. Đối chiếu với danh sách bên dưới.',
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 11),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _row(GmailNotification item) {
+    final preview = item.body.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return InkWell(
+      onTap: () => _showFull(item),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title.isEmpty ? '(Không có tiêu đề)' : item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    preview.isEmpty
+                        ? '${NotificationSource.labelFor(item.packageName)} · không có xem trước'
+                        : preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _shortTime(item.receivedAt),
+              style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
