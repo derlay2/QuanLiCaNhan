@@ -27,7 +27,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   String? _error;
   List<GmailNotification> _notifications = [];
   Set<String> _watched = {NotificationSource.gmail.packageName};
-  String _modelSummary = '';
+  List<String> _batchSummaries = [];
+  int _batchDone = 0;
+  int _batchTotal = 0;
   bool _summarizing = false;
 
   bool get _isAndroid =>
@@ -99,34 +101,44 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
-  /// Tóm tắt 5 thông báo mới nhất bằng model trên máy. Model chỉ viết lại từ
-  /// tiêu đề và 2 câu đầu, nên danh sách bên dưới luôn là nguồn đối chiếu.
+  /// Tóm tắt toàn bộ thông báo đang hiển thị bằng model trên máy, chia thành
+  /// nhiều phần chạy lần lượt. Mỗi phần vẫn qua kiểm tra ngày giờ; phần nào không
+  /// đủ chắc chắn sẽ ghi rõ. Danh sách bên dưới luôn là nguồn đối chiếu.
   Future<void> _summarize() async {
+    final prompts = EmailSummarizer.batchPrompts(_digest.notifications);
     setState(() {
       _summarizing = true;
-      _modelSummary = '';
+      _batchSummaries = [];
+      _batchDone = 0;
+      _batchTotal = prompts.length;
     });
     try {
-      final prompt = EmailSummarizer.promptFor(_digest.notifications);
-      final checked = await LocalAssistantLlm.replyChecked(
-        prompt,
-        source: prompt,
-        instruction: LocalAssistantLlm.emailInstruction,
-      );
-      if (!mounted) {
-        return;
+      for (final prompt in prompts) {
+        final checked = await LocalAssistantLlm.replyChecked(
+          prompt,
+          source: prompt,
+          instruction: LocalAssistantLlm.emailInstruction,
+        );
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _batchSummaries = [
+            ..._batchSummaries,
+            checked ?? 'Không đủ chắc chắn để tóm tắt phần này.',
+          ];
+          _batchDone++;
+        });
       }
-      setState(
-        () => _modelSummary =
-            checked ?? 'Không đủ chắc chắn để tóm tắt. Danh sách bên dưới vẫn đúng.',
-      );
     } catch (error, stackTrace) {
       AppLog.error('email_summary_panel', error, stackTrace);
       if (mounted) {
-        setState(
-          () => _modelSummary =
-              'Trợ lý trên máy không chạy được. Danh sách bên dưới vẫn đúng.',
-        );
+        setState(() {
+          _batchSummaries = [
+            ..._batchSummaries,
+            'Trợ lý trên máy không chạy được. Danh sách bên dưới vẫn đúng.',
+          ];
+        });
       }
     } finally {
       if (mounted) {
@@ -295,7 +307,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
                 _hint('Chưa có thông báo trong 7 ngày. Chọn ứng dụng ở trên.')
               else ...[
                 _actions(),
-                if (_summarizing || _modelSummary.isNotEmpty) _summaryBox(),
+                if (_summarizing || _batchSummaries.isNotEmpty) _summaryBox(),
                 const SizedBox(height: 2),
                 for (final item in shown) _row(item),
                 if (hidden > 0)
@@ -417,7 +429,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             onPressed: _summarizing ? null : _summarize,
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             label: Text(
-              _summarizing ? 'Đang tóm tắt...' : 'Tóm tắt 5 mới nhất',
+              _summarizing
+                  ? 'Đang tóm tắt $_batchDone/$_batchTotal...'
+                  : 'Tóm tắt tất cả',
             ),
           ),
         ),
@@ -443,13 +457,31 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _summarizing && _modelSummary.isEmpty
-                ? 'Đang đọc thông báo...'
-                : _modelSummary,
-            style: const TextStyle(height: 1.4, fontSize: 13),
-          ),
-          if (!_summarizing && _modelSummary.isNotEmpty) ...[
+          for (var i = 0; i < _batchSummaries.length; i++) ...[
+            if (_batchTotal > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Text(
+                  'Phần ${i + 1}/$_batchTotal',
+                  style: TextStyle(
+                    color: Colors.grey.shade700,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            Text(
+              _batchSummaries[i],
+              style: const TextStyle(height: 1.4, fontSize: 13),
+            ),
+            const SizedBox(height: 6),
+          ],
+          if (_summarizing && _batchSummaries.isEmpty)
+            const Text(
+              'Đang đọc thông báo...',
+              style: TextStyle(height: 1.4, fontSize: 13),
+            ),
+          if (!_summarizing && _batchSummaries.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'Trợ lý trên máy, có thể sai. Đối chiếu với danh sách bên dưới.',

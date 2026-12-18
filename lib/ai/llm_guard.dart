@@ -11,16 +11,53 @@ class LlmGuard {
     caseSensitive: false,
   );
 
+  static final _timeOnly = RegExp(
+    r'\b\d{1,2}(?::\d{2}|h\d{0,2})\b',
+    caseSensitive: false,
+  );
+
   /// `true` khi mọi ngày/giờ trong [output] đều có trong [source].
-  static bool isGrounded(String output, String source) {
+  static bool isGrounded(String output, String source) =>
+      unmatchedTokens(output, source).isEmpty;
+
+  /// Các mốc ngày/giờ trong [output] không có trong [source].
+  static List<String> unmatchedTokens(String output, String source) {
     final normalizedSource = _normalize(source);
-    for (final match in _dateOrTime.allMatches(output)) {
-      final token = _normalize(match.group(0)!);
-      if (!normalizedSource.contains(token)) {
-        return false;
-      }
+    final sourceTimes = {
+      for (final match in _timeOnly.allMatches(source))
+        _canonicalTime(match.group(0)!),
+    };
+    return [
+      for (final match in _dateOrTime.allMatches(output))
+        if (!_isKnown(match.group(0)!, normalizedSource, sourceTimes))
+          match.group(0)!,
+    ];
+  }
+
+  /// Giờ được so theo dạng chuẩn để `15h` và `15:00` là một. Ngày vẫn so nguyên văn.
+  static bool _isKnown(
+    String token,
+    String normalizedSource,
+    Set<String> sourceTimes,
+  ) {
+    if (_timeOnly.hasMatch(token)) {
+      return sourceTimes.contains(_canonicalTime(token));
     }
-    return true;
+    return normalizedSource.contains(_normalize(token));
+  }
+
+  /// `9h`, `9h30`, `9:30` → `HH:mm`.
+  static String _canonicalTime(String token) {
+    final match = RegExp(
+      r'^(\d{1,2})(?::(\d{2})|h(\d{2})?)$',
+      caseSensitive: false,
+    ).firstMatch(_normalize(token));
+    if (match == null) {
+      return _normalize(token);
+    }
+    final hour = match.group(1)!.padLeft(2, '0');
+    final minute = (match.group(2) ?? match.group(3) ?? '00').padLeft(2, '0');
+    return '$hour:$minute';
   }
 
   static String _normalize(String text) =>

@@ -24,4 +24,16 @@ void main() {
   test('đầu ra không có mốc thời gian nào thì đạt', () {
     expect(LlmGuard.isGrounded('Nên ưu tiên hóa đơn.', source), isTrue);
   });
+
+  test('cùng một giờ viết khác dạng (15h và 15:00) thì đạt', () {
+    const src = 'Họp vào 15:00 ngày 22/12.';
+    expect(LlmGuard.isGrounded('Họp lúc 15h ngày 22/12.', src), isTrue);
+    expect(LlmGuard.isGrounded('Họp lúc 15:00 ngày 22/12.', src), isTrue);
+  });
+
+  test('giờ khác với nguồn thì không đạt, kể cả khi viết dạng 9h', () {
+    const src = 'Họp vào 15:00 ngày 22/12.';
+    expect(LlmGuard.isGrounded('Họp lúc 9h ngày 22/12.', src), isFalse);
+    expect(LlmGuard.unmatchedTokens('Họp lúc 9h ngày 22/12.', src), ['9h']);
+  });
 }
