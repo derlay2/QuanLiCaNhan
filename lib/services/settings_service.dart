@@ -29,6 +29,10 @@ class SettingsService {
   static const _healthSessionMinutesKey = 'health_session_minutes';
   static const _healthEquipmentKey = 'health_equipment';
   static const _healthMovementLimitKey = 'health_movement_limit';
+  static const _focusWorkMinutesKey = 'focus_work_minutes';
+  static const _focusRestMinutesKey = 'focus_rest_minutes';
+  static const _focusBlockNotificationsKey = 'focus_block_notifications';
+  static const _focusDndActiveKey = 'focus_dnd_active';
 
   /// `true` khi người dùng chọn dùng ứng dụng không cần tài khoản.
   static final ValueNotifier<bool> guestMode = ValueNotifier(false);
@@ -186,5 +190,38 @@ class SettingsService {
 
   static Future<void> setNotificationsEnabled(bool enabled) async {
     await _box.put(_notificationsEnabledKey, enabled);
+  }
+
+  /// Thời lượng pha làm việc của chế độ tập trung (phút).
+  static int get focusWorkMinutes =>
+      (_box.get(_focusWorkMinutesKey, defaultValue: 25) as int?) ?? 25;
+
+  static Future<void> setFocusWorkMinutes(int minutes) async {
+    await _box.put(_focusWorkMinutesKey, minutes);
+  }
+
+  /// Thời lượng pha nghỉ của chế độ tập trung (phút).
+  static int get focusRestMinutes =>
+      (_box.get(_focusRestMinutesKey, defaultValue: 5) as int?) ?? 5;
+
+  static Future<void> setFocusRestMinutes(int minutes) async {
+    await _box.put(_focusRestMinutesKey, minutes);
+  }
+
+  /// Bật "Không làm phiền" trong pha làm việc để chặn thông báo.
+  static bool get focusBlockNotifications =>
+      (_box.get(_focusBlockNotificationsKey, defaultValue: true) as bool?) ??
+      true;
+
+  static Future<void> setFocusBlockNotifications(bool enabled) async {
+    await _box.put(_focusBlockNotificationsKey, enabled);
+  }
+
+  /// Ghi nhớ rằng app đã bật "Không làm phiền", để khôi phục nếu app bị đóng giữa chừng.
+  static bool get focusDndActive =>
+      (_box.get(_focusDndActiveKey, defaultValue: false) as bool?) ?? false;
+
+  static Future<void> setFocusDndActive(bool active) async {
+    await _box.put(_focusDndActiveKey, active);
   }
 }

@@ -14,6 +14,7 @@ class ReminderCalendar extends StatelessWidget {
     required this.onNextMonth,
     required this.onDateSelected,
     this.onTaskDropped,
+    this.onTaskHover,
   });
 
   final DateTime focusedMonth;
@@ -25,6 +26,9 @@ class ReminderCalendar extends StatelessWidget {
 
   /// Thả một công việc (kéo từ danh sách) vào một ngày để tạo bản sao ở ngày đó.
   final void Function(TaskModel task, DateTime day)? onTaskDropped;
+
+  /// Báo ngày đang được rê tới khi kéo công việc (null khi rời khỏi ô).
+  final ValueChanged<DateTime?>? onTaskHover;
 
   static const _monthNames = [
     'Tháng 1',
@@ -226,8 +230,12 @@ class ReminderCalendar extends StatelessWidget {
               }
               return DragTarget<TaskModel>(
                 onWillAcceptWithDetails: (_) => true,
-                onAcceptWithDetails: (details) =>
-                    onTaskDropped!(details.data, date),
+                onAcceptWithDetails: (details) {
+                  onTaskHover?.call(null);
+                  onTaskDropped!(details.data, date);
+                },
+                onMove: (_) => onTaskHover?.call(date),
+                onLeave: (_) => onTaskHover?.call(null),
                 builder: (context, candidates, _) => candidates.isEmpty
                     ? cell
                     : DecoratedBox(
@@ -283,10 +291,7 @@ class CalendarLegend extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 11,
-            color: AppTheme.mutedText(context),
-          ),
+          style: TextStyle(fontSize: 11, color: AppTheme.mutedText(context)),
         ),
       ],
     );
@@ -420,10 +425,7 @@ class HomeSummaryTile extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: AppTheme.mutedText(context),
-            ),
+            style: TextStyle(fontSize: 11, color: AppTheme.mutedText(context)),
           ),
         ],
       ),

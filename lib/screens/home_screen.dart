@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../database/expense_db.dart';
@@ -12,6 +14,8 @@ import '../services/sync_service.dart';
 import '../services/vietnamese_tts.dart';
 import '../widgets/deadline_import_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
+import '../services/focus_timer_controller.dart';
+import '../widgets/habit_tracker_card.dart';
 import '../widgets/home/home_widgets.dart';
 import '../widgets/task_card.dart';
 import 'add_task_screen.dart';
@@ -132,6 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
     HomeWidgetService.pendingRoute.removeListener(_handleWidgetRoute);
     _searchController.dispose();
     _tts.dispose();
+    _dragHoverDay.dispose();
     super.dispose();
   }
 
@@ -156,6 +161,8 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     // Tải lại khi có công việc được đồng bộ từ máy khác.
     LocalDb.externalChanges.addListener(_reloadTasks);
+    // Tắt "Không làm phiền" nếu lần trước app bị đóng khi đang tập trung.
+    unawaited(FocusTimerController.instance.restoreDndIfStale());
     _reloadTasks();
     // Nút trên widget có thể mở app: xử lý khi app đang chạy và khi mới khởi động.
     HomeWidgetService.pendingRoute.addListener(_handleWidgetRoute);
@@ -527,282 +534,386 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Thanh bên trái chứa danh sách công việc. Kéo một thẻ sẽ đóng thanh này để
+  /// lộ lịch, nên có thể thả thẻ vào ô ngày.
+  List<Widget> _buildTaskPanel(
+    BuildContext context,
+    List<TaskModel> visibleTasks,
+  ) {
+    final width = MediaQuery.sizeOf(context).width * 0.9;
+    return [
+      if (_taskPanelOpen)
+        Positioned.fill(
+          child: GestureDetector(
+            onTap: () => setState(() => _taskPanelOpen = false),
+            child: const ColoredBox(color: Color(0x80000000)),
+          ),
+        ),
+      AnimatedPositioned(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+        top: 0,
+        bottom: 0,
+        left: _taskPanelOpen ? 0 : -width,
+        width: width,
+        child: Material(
+          color: AppTheme.pageBackground(context),
+          elevation: 8,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Công việc của bạn',
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      Text(
+                        '${visibleTasks.length} mục',
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                      IconButton(
+                        tooltip: 'Nhập từ văn bản',
+                        onPressed: () => showDeadlineImportSheet(
+                          context,
+                          onChanged: _reloadTasks,
+                        ),
+                        icon: const Icon(Icons.content_paste_go_rounded),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Giữ một thẻ rồi kéo vào ô ngày trong lịch để tạo bản sao.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.mutedText(context),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTaskToolbar(),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: visibleTasks.isEmpty
+                        ? ListView(
+                            children: [
+                              HomeEmptyState(hasTasks: _tasks.isNotEmpty),
+                            ],
+                          )
+                        : ListView.builder(
+                            itemCount: visibleTasks.length,
+                            itemBuilder: (context, index) {
+                              final task = visibleTasks[index];
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: LongPressDraggable<TaskModel>(
+                                  data: task,
+                                  // Đóng thanh bên để thả thẻ lên lịch phía sau.
+                                  onDragStarted: () =>
+                                      setState(() => _taskPanelOpen = false),
+                                  onDragEnd: (_) => _dragHoverDay.value = null,
+                                  dragAnchorStrategy:
+                                      (draggable, context, position) =>
+                                          _TaskDragFeedback.anchor,
+                                  feedback: _TaskDragFeedback(
+                                    task: task,
+                                    hoverDay: _dragHoverDay,
+                                  ),
+                                  childWhenDragging: Opacity(
+                                    opacity: 0.4,
+                                    child: TaskCard(
+                                      task: task,
+                                      onToggleCompleted: () =>
+                                          _toggleCompleted(task),
+                                      onEdit: () => _goToEditTask(task),
+                                      onDelete: () => _deleteTask(task),
+                                      onSpeak: () => _speakTask(task),
+                                    ),
+                                  ),
+                                  child: TaskCard(
+                                    task: task,
+                                    onToggleCompleted: () =>
+                                        _toggleCompleted(task),
+                                    onEdit: () => _goToEditTask(task),
+                                    onDelete: () => _deleteTask(task),
+                                    onSpeak: () => _speakTask(task),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  bool _taskPanelOpen = false;
+
+  /// Ngày đang được rê tới khi kéo công việc, dùng để hiện gợi ý trên bản xem trước.
+  final ValueNotifier<DateTime?> _dragHoverDay = ValueNotifier<DateTime?>(null);
+
   @override
   Widget build(BuildContext context) {
     final completedCount = _tasks.where((task) => task.isCompleted).length;
     final pendingCount = _tasks.length - completedCount;
     final visibleTasks = _visibleTasks;
 
-    return Scaffold(
-      backgroundColor: AppTheme.pageBackground(context),
-      appBar: AppBar(
+    return PopScope(
+      canPop: !_taskPanelOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _taskPanelOpen = false);
+      },
+      child: Scaffold(
         backgroundColor: AppTheme.pageBackground(context),
-        titleSpacing: 20,
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Quản lý cá nhân',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-            ),
-            Text(
-              'Tập trung vào điều quan trọng nhất',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
-            ),
-          ],
-        ),
-        actions: [
-          ValueListenableBuilder<SyncStatus>(
-            valueListenable: SyncService.status,
-            builder: (context, status, _) {
-              final (icon, color, tooltip) = switch (status) {
-                SyncStatus.localOnly => (
-                  Icons.cloud_off_rounded,
-                  Colors.grey,
-                  'Chỉ lưu trên máy',
-                ),
-                SyncStatus.pending => (
-                  Icons.cloud_sync_rounded,
-                  const Color(0xFFE08E0B),
-                  'Đang chờ đồng bộ',
-                ),
-                SyncStatus.synced => (
-                  Icons.cloud_done_rounded,
-                  const Color(0xFF25855A),
-                  'Đã đồng bộ',
-                ),
-                SyncStatus.error => (
-                  Icons.cloud_off_rounded,
-                  const Color(0xFFC64B3C),
-                  'Lỗi đồng bộ',
-                ),
-              };
-              return IconButton(
-                tooltip: tooltip,
-                onPressed: _showSyncInfo,
-                icon: Icon(icon, color: color),
-              );
-            },
+        appBar: AppBar(
+          backgroundColor: AppTheme.pageBackground(context),
+          leading: IconButton(
+            tooltip: 'Công việc của bạn',
+            icon: const Icon(Icons.menu_rounded),
+            onPressed: () => setState(() => _taskPanelOpen = true),
           ),
-          PopupMenuButton<String>(
-            tooltip: 'Tài khoản',
-            onSelected: (value) async {
-              if (value == 'sign_out') {
-                await _confirmSignOut();
-              }
-              if (value == 'sign_in') {
-                await SettingsService.setGuestMode(false);
-              }
-              if (value == 'settings' && context.mounted) {
-                await Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsScreen(),
-                  ),
-                );
-                await _reloadTasks();
-              }
-              if (value == 'advisor' && context.mounted) {
-                await Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => TaskAdvisorScreen(tasks: _tasks),
-                  ),
-                );
-              }
-              if (value == 'statistics' && context.mounted) {
-                await Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const StatisticsScreen(),
-                  ),
-                );
-              }
-              if (value == 'health' && context.mounted) {
-                await Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const HealthPlanScreen(),
-                  ),
-                );
-              }
-            },
-            itemBuilder: (context) {
-              final user = AuthService.currentUser;
-              return [
-                PopupMenuItem(
-                  enabled: false,
-                  child: Text(
-                    user?.email ?? 'Chưa đăng nhập',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const PopupMenuDivider(),
-                const PopupMenuItem(
-                  value: 'advisor',
-                  child: Text('Trợ lý công việc'),
-                ),
-                const PopupMenuItem(
-                  value: 'statistics',
-                  child: Text('Thống kê'),
-                ),
-                const PopupMenuItem(
-                  value: 'health',
-                  child: Text('Lộ trình sức khỏe'),
-                ),
-                const PopupMenuItem(value: 'settings', child: Text('Cài đặt')),
-                const PopupMenuDivider(),
-                if (user == null)
-                  const PopupMenuItem(
-                    value: 'sign_in',
-                    child: Text('Đăng nhập để đồng bộ'),
-                  )
-                else
-                  const PopupMenuItem(
-                    value: 'sign_out',
-                    child: Text('Đăng xuất'),
-                  ),
-              ];
-            },
-            icon: const Icon(Icons.account_circle_outlined),
+          titleSpacing: 20,
+          title: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Quản lý cá nhân',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+              ),
+              Text(
+                'Tập trung vào điều quan trọng nhất',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async => _reloadTasks(),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-          children: [
-            _SummaryLine(
-              pending: pendingCount,
-              completed: completedCount,
-              overdue: _tasks
-                  .where(
-                    (task) =>
-                        !task.isCompleted &&
-                        task.dueDate != null &&
-                        task.dueDate!.isBefore(DateTime.now()),
-                  )
-                  .length,
+          actions: [
+            ValueListenableBuilder<SyncStatus>(
+              valueListenable: SyncService.status,
+              builder: (context, status, _) {
+                final (icon, color, tooltip) = switch (status) {
+                  SyncStatus.localOnly => (
+                    Icons.cloud_off_rounded,
+                    Colors.grey,
+                    'Chỉ lưu trên máy',
+                  ),
+                  SyncStatus.pending => (
+                    Icons.cloud_sync_rounded,
+                    const Color(0xFFE08E0B),
+                    'Đang chờ đồng bộ',
+                  ),
+                  SyncStatus.synced => (
+                    Icons.cloud_done_rounded,
+                    const Color(0xFF25855A),
+                    'Đã đồng bộ',
+                  ),
+                  SyncStatus.error => (
+                    Icons.cloud_off_rounded,
+                    const Color(0xFFC64B3C),
+                    'Lỗi đồng bộ',
+                  ),
+                };
+                return IconButton(
+                  tooltip: tooltip,
+                  onPressed: _showSyncInfo,
+                  icon: Icon(icon, color: color),
+                );
+              },
             ),
-            const SizedBox(height: 14),
-            HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),
-            const SizedBox(height: 20),
-            TextField(
-              controller: _searchController,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'Tìm theo tên công việc',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Xóa tìm kiếm',
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                filled: true,
-                fillColor: AppTheme.inputFill(context),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
-              initiallyExpanded: false,
-              shape: const Border(),
-              collapsedShape: const Border(),
-              title: const Text(
-                'Lịch tháng',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              children: [
-                const SizedBox(height: 8),
-                ReminderCalendar(
-                  focusedMonth: _focusedMonth,
-                  selectedDate: _selectedCalendarDate,
-                  tasks: _tasks,
-                  onPreviousMonth: () => _changeMonth(-1),
-                  onNextMonth: () => _changeMonth(1),
-                  onDateSelected: _selectCalendarDate,
-                  onTaskDropped: _copyTaskToDay,
-                ),
-                const SizedBox(height: 14),
-                SelectedDaySummary(
-                  date: _selectedCalendarDate,
-                  tasks: _selectedDayTasks,
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Row(
-              children: [
-                Text(
-                  'Công việc của bạn',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const Spacer(),
-                Text(
-                  '${visibleTasks.length} mục',
-                  style: TextStyle(color: Colors.grey.shade600),
-                ),
-                IconButton(
-                  tooltip: 'Nhập từ văn bản',
-                  onPressed: () =>
-                      showDeadlineImportSheet(context, onChanged: _reloadTasks),
-                  icon: const Icon(Icons.content_paste_go_rounded),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _buildTaskToolbar(),
-            const SizedBox(height: 14),
-            if (visibleTasks.isEmpty)
-              HomeEmptyState(hasTasks: _tasks.isNotEmpty)
-            else
-              ...visibleTasks.map(
-                (task) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: LongPressDraggable<TaskModel>(
-                    data: task,
-                    feedback: _TaskDragFeedback(task: task),
-                    childWhenDragging: Opacity(
-                      opacity: 0.4,
-                      child: TaskCard(
-                        task: task,
-                        onToggleCompleted: () => _toggleCompleted(task),
-                        onEdit: () => _goToEditTask(task),
-                        onDelete: () => _deleteTask(task),
-                        onSpeak: () => _speakTask(task),
-                      ),
+            PopupMenuButton<String>(
+              tooltip: 'Tài khoản',
+              onSelected: (value) async {
+                if (value == 'sign_out') {
+                  await _confirmSignOut();
+                }
+                if (value == 'sign_in') {
+                  await SettingsService.setGuestMode(false);
+                }
+                if (value == 'settings' && context.mounted) {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SettingsScreen(),
                     ),
-                    child: TaskCard(
-                      task: task,
-                      onToggleCompleted: () => _toggleCompleted(task),
-                      onEdit: () => _goToEditTask(task),
-                      onDelete: () => _deleteTask(task),
-                      onSpeak: () => _speakTask(task),
+                  );
+                  await _reloadTasks();
+                }
+                if (value == 'advisor' && context.mounted) {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => TaskAdvisorScreen(tasks: _tasks),
+                    ),
+                  );
+                }
+                if (value == 'statistics' && context.mounted) {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const StatisticsScreen(),
+                    ),
+                  );
+                }
+                if (value == 'health' && context.mounted) {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const HealthPlanScreen(),
+                    ),
+                  );
+                }
+              },
+              itemBuilder: (context) {
+                final user = AuthService.currentUser;
+                return [
+                  PopupMenuItem(
+                    enabled: false,
+                    child: Text(
+                      user?.email ?? 'Chưa đăng nhập',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
-                ),
-              ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'advisor',
+                    child: Text('Trợ lý công việc'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'statistics',
+                    child: Text('Thống kê'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'health',
+                    child: Text('Lộ trình sức khỏe'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'settings',
+                    child: Text('Cài đặt'),
+                  ),
+                  const PopupMenuDivider(),
+                  if (user == null)
+                    const PopupMenuItem(
+                      value: 'sign_in',
+                      child: Text('Đăng nhập để đồng bộ'),
+                    )
+                  else
+                    const PopupMenuItem(
+                      value: 'sign_out',
+                      child: Text('Đăng xuất'),
+                    ),
+                ];
+              },
+              icon: const Icon(Icons.account_circle_outlined),
+            ),
+            const SizedBox(width: 8),
           ],
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
-        heroTag: 'task_fab',
-        onPressed: _goToAddTask,
-        backgroundColor: AppTheme.accent(context),
-        foregroundColor: AppTheme.onAccent(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Thêm công việc'),
+        body: Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: () async => _reloadTasks(),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
+                children: [
+                  _SummaryLine(
+                    pending: pendingCount,
+                    completed: completedCount,
+                    overdue: _tasks
+                        .where(
+                          (task) =>
+                              !task.isCompleted &&
+                              task.dueDate != null &&
+                              task.dueDate!.isBefore(DateTime.now()),
+                        )
+                        .length,
+                  ),
+                  const SizedBox(height: 14),
+                  HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: 'Tìm theo tên công việc',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Xóa tìm kiếm',
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                      filled: true,
+                      fillColor: AppTheme.inputFill(context),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const HabitTrackerCard(),
+                  const SizedBox(height: 12),
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: EdgeInsets.zero,
+                    initiallyExpanded: false,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: const Text(
+                      'Lịch tháng',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    children: [
+                      const SizedBox(height: 8),
+                      ReminderCalendar(
+                        focusedMonth: _focusedMonth,
+                        selectedDate: _selectedCalendarDate,
+                        tasks: _tasks,
+                        onPreviousMonth: () => _changeMonth(-1),
+                        onNextMonth: () => _changeMonth(1),
+                        onDateSelected: _selectCalendarDate,
+                        onTaskDropped: _copyTaskToDay,
+                        onTaskHover: (day) => _dragHoverDay.value = day,
+                      ),
+                      const SizedBox(height: 14),
+                      SelectedDaySummary(
+                        date: _selectedCalendarDate,
+                        tasks: _selectedDayTasks,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Mở danh sách công việc ở thanh bên trái (chạm biểu tượng ☰).',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.mutedText(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ..._buildTaskPanel(context, visibleTasks),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
+          heroTag: 'task_fab',
+          onPressed: _goToAddTask,
+          backgroundColor: AppTheme.accent(context),
+          foregroundColor: AppTheme.onAccent(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Thêm công việc'),
+        ),
       ),
     );
   }
@@ -875,37 +986,73 @@ class _SummaryLine extends StatelessWidget {
 
 /// Bản xem trước khi kéo một công việc, hiện tên và hạn chót.
 class _TaskDragFeedback extends StatelessWidget {
-  const _TaskDragFeedback({required this.task});
+  const _TaskDragFeedback({required this.task, required this.hoverDay});
+
+  static const double width = 190;
+  static const double height = 56;
+
+  /// Điểm neo: giữa cạnh dưới của bản xem trước, lệch lên trên ngón tay 24px,
+  /// để bản xem trước nằm phía trên ngón và không che thông tin.
+  static const Offset anchor = Offset(width / 2, height + 24);
 
   final TaskModel task;
+  final ValueNotifier<DateTime?> hoverDay;
+
+  static String _formatDay(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}/${d.year}';
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width - 48;
+    // Bản xem trước thu nhỏ để không che lịch phía dưới ngón tay.
     return Material(
       color: Colors.transparent,
       child: Container(
-        width: width,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        width: _TaskDragFeedback.width,
+        height: _TaskDragFeedback.height,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: AppTheme.cardColor(context),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppTheme.accent(context), width: 1.5),
           boxShadow: const [
             BoxShadow(
               color: Color(0x33000000),
-              blurRadius: 12,
-              offset: Offset(0, 4),
+              blurRadius: 10,
+              offset: Offset(0, 3),
             ),
           ],
         ),
-        child: Text(
-          task.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-            color: AppTheme.ink(context),
+        child: ValueListenableBuilder<DateTime?>(
+          valueListenable: hoverDay,
+          builder: (context, day, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                task.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink(context),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                day == null
+                    ? 'Kéo tới một ngày trên lịch'
+                    : 'Thả vào ${_formatDay(day)}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: day == null
+                      ? AppTheme.mutedText(context)
+                      : AppTheme.accent(context),
+                ),
+              ),
+            ],
           ),
         ),
       ),
