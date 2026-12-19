@@ -6,6 +6,7 @@ import '../models/task_model.dart';
 import 'assistant_chat_screen.dart';
 import '../services/settings_service.dart';
 import '../services/vietnamese_tts.dart';
+import '../services/gmail_notification_service.dart';
 import '../widgets/email_summary_panel.dart';
 import '../widgets/suggestion_panel.dart';
 
@@ -115,9 +116,11 @@ class _TaskAdvisorScreenState extends State<TaskAdvisorScreen> {
             const _SectionTitle('Gợi ý'),
             SuggestionPanel(suggestions: _suggestions),
           ],
-          const SizedBox(height: 24),
-          const _SectionTitle('Gmail'),
-          const EmailSummaryPanel(),
+          if (GmailNotificationService.isSupported) ...[
+            const SizedBox(height: 24),
+            const _SectionTitle('Gmail'),
+            const EmailSummaryPanel(),
+          ],
         ],
       ),
     );

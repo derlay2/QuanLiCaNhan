@@ -1,0 +1,10 @@
+<!-- Chỉ được gộp khi build với dart-define NOTIFICATION_ACCESS=false.
+     Gỡ dịch vụ đọc thông báo khỏi APK; xem android/app/build.gradle.kts. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service
+            android:name="com.example.quan_ly_ca_nhan.GmailNotificationListener"
+            tools:node="remove" />
+    </application>
+</manifest>

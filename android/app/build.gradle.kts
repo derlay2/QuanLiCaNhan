@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -16,6 +17,15 @@ val releaseKeyProps = Properties().apply {
         releaseKeyPropertiesFile.inputStream().use { load(it) }
     }
 }
+
+// Flutter chuyển các --dart-define sang Gradle dạng base64, cách nhau bằng dấu phẩy.
+// NOTIFICATION_ACCESS=false tạo bản không khai báo dịch vụ đọc thông báo.
+val notificationAccessDisabled = (project.findProperty("dart-defines") as String?)
+    .orEmpty()
+    .split(",")
+    .filter { it.isNotBlank() }
+    .map { String(Base64.getDecoder().decode(it)) }
+    .contains("NOTIFICATION_ACCESS=false")
 
 android {
     namespace = "com.example.quan_ly_ca_nhan"
@@ -56,6 +66,12 @@ android {
                 storeFile = file(releaseKeyProps.getProperty("storeFile"))
                 storePassword = releaseKeyProps.getProperty("storePassword")
             }
+        }
+    }
+
+    if (notificationAccessDisabled) {
+        sourceSets.getByName("release") {
+            manifest.srcFile("src/noNotificationAccess/AndroidManifest.xml")
         }
     }
 

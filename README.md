@@ -113,6 +113,16 @@ va Gradle in canh bao. Khong phat hanh ban nhu vay.
 flutter build appbundle --release
 ```
 
+### Ban APK khong doc thong bao
+
+Play Protect co the chan APK tai ngoai CH Play neu app xin quyen doc thong bao.
+Script sau tao ban khong co quyen nay va an muc Gmail (can `.env` va
+`android/key.properties`):
+
+```powershell
+.\scripts\build_apk_no_notification.ps1
+```
+
 ### Phat hanh APK len GitHub Release
 
 Workflow `.github/workflows/release.yml` tu build APK da ky va tao GitHub Release
@@ -123,9 +133,12 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Workflow can 5 secret trong Settings > Secrets and variables > Actions:
+Ban phat hanh khong co quyen doc thong bao (an muc Gmail).
+
+Workflow can 6 secret trong Settings > Secrets and variables > Actions:
 `ANDROID_KEYSTORE_BASE64` (noi dung file `.jks` ma hoa base64),
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, va
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`DOTENV_BASE64` (noi dung `.env` ma hoa base64), va
 `GOOGLE_SERVICES_JSON_BASE64` (noi dung `android/app/google-services.json` ma hoa
 base64). Giu file `.jks` va mat khau o noi an toan, mat chung thi khong cap nhat
 duoc ban cho nguoi da cai.

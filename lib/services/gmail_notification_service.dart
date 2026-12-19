@@ -57,6 +57,13 @@ class NotificationSource {
 class GmailNotificationService {
   GmailNotificationService._();
 
+  /// False ở bản APK không có quyền đọc thông báo
+  /// (build với `--dart-define=NOTIFICATION_ACCESS=false`).
+  static const isSupported = bool.fromEnvironment(
+    'NOTIFICATION_ACCESS',
+    defaultValue: true,
+  );
+
   static const _channel = MethodChannel('quan_ly_ca_nhan/gmail_notifications');
 
   static Future<bool> hasNotificationAccess() async {
