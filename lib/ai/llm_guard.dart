@@ -34,6 +34,66 @@ class LlmGuard {
     ];
   }
 
+  /// Từ phổ biến không mang thông tin, không cần có trong nguồn.
+  static const _commonWords = {
+    'được',
+    'trong',
+    'nhưng',
+    'hãy',
+    'cần',
+    'bạn',
+    'này',
+    'đang',
+    'cho',
+    'các',
+    'những',
+    'rằng',
+    'với',
+    'đến',
+    'từ',
+    'về',
+    'để',
+    'sẽ',
+    'thì',
+    'khi',
+    'nếu',
+    'đã',
+    'còn',
+    'cũng',
+    'như',
+    'một',
+    'hoặc',
+    'bị',
+    'tóm',
+    'tắt',
+    'thông',
+    'báo',
+    'email',
+  };
+
+  static final _word = RegExp(r'\p{L}+', unicode: true);
+
+  /// `true` khi mọi từ có nghĩa (từ 4 chữ cái trở lên, không phải từ phổ biến)
+  /// trong [output] đều xuất hiện trong [source]. Bắt được câu bịa chủ đề mới
+  /// mà không có ngày giờ để kiểm tra.
+  static bool hasOnlySourceWords(String output, String source) =>
+      unknownWords(output, source).isEmpty;
+
+  /// Các từ có nghĩa trong [output] không có trong [source].
+  static List<String> unknownWords(String output, String source) {
+    final sourceWords = {
+      for (final match in _word.allMatches(source.toLowerCase()))
+        match.group(0)!,
+    };
+    return [
+      for (final match in _word.allMatches(output.toLowerCase()))
+        if (match.group(0)!.length >= 4 &&
+            !_commonWords.contains(match.group(0)!) &&
+            !sourceWords.contains(match.group(0)!))
+          match.group(0)!,
+    ];
+  }
+
   /// Giờ được so theo dạng chuẩn để `15h` và `15:00` là một. Ngày vẫn so nguyên văn.
   static bool _isKnown(
     String token,

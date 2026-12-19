@@ -32,7 +32,10 @@ void main() {
 
   test('chữ trên nhấn lime đủ tương phản (WCAG AA, >= 4.5:1)', () {
     final scheme = AppTheme.dark().colorScheme;
-    expect(_contrast(scheme.onPrimary, scheme.primary), greaterThanOrEqualTo(4.5));
+    expect(
+      _contrast(scheme.onPrimary, scheme.primary),
+      greaterThanOrEqualTo(4.5),
+    );
   });
 
   test('chữ phụ trên nền thẻ đủ tương phản (>= 4.5:1)', () {

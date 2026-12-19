@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../ai/routine_engine.dart';
 import '../ai/task_categorizer.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
@@ -36,6 +37,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   final Set<String> _removedAttachments = {};
   bool _saved = false;
   DateTime? _dueDate;
+  DateTime? _endAt;
+  List<Routine> _routines = const [];
   String _categoryId = 'work';
   TaskPriority _priority = TaskPriority.medium;
   TaskRecurrence _recurrence = TaskRecurrence.none;
@@ -69,10 +72,12 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   @override
   void initState() {
     super.initState();
+    _routines = RoutineEngine.learn(LocalDb.getTasksSnapshot(), DateTime.now());
     final task = widget.task;
     if (task != null) {
       _titleController.text = task.title;
       _dueDate = task.dueDate;
+      _endAt = task.endAt;
       _categoryId = task.categoryId;
       _priority = priorityFor(task.priorityLevel);
       _recurrence = recurrenceFor(task.recurrenceType);
@@ -261,6 +266,8 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         title: title,
         dueDate: _dueDate,
         clearDueDate: _dueDate == null,
+        endAt: _endAt,
+        clearEndAt: _endAt == null,
         categoryId: _categoryId,
         priorityLevel: _priority.index,
         recurrenceType: _recurrence.index,
@@ -274,6 +281,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       await LocalDb.createTask(
         title: title,
         dueDate: _dueDate,
+        endAt: _endAt,
         categoryId: _categoryId,
         priorityLevel: _priority.index,
         recurrenceType: _recurrence.index,
@@ -295,6 +303,125 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   }
 
   String _formatDueDate(DateTime dateTime) => formatTaskDateTime(dateTime);
+
+  /// Chọn giờ kết thúc trong cùng ngày với hạn chót (giờ bắt đầu).
+  Future<void> _pickEndTime() async {
+    final start = _dueDate;
+    if (start == null) {
+      return;
+    }
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: _endAt == null
+          ? TimeOfDay.fromDateTime(start.add(const Duration(hours: 1)))
+          : TimeOfDay.fromDateTime(_endAt!),
+    );
+    if (pickedTime == null || !mounted) {
+      return;
+    }
+    final end = DateTime(
+      start.year,
+      start.month,
+      start.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+    if (!end.isAfter(start)) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(content: Text('Giờ kết thúc phải sau giờ bắt đầu.')),
+        );
+      return;
+    }
+    setState(() {
+      _endAt = end;
+    });
+  }
+
+  /// Gợi ý khung giờ theo thói quen học được, và cảnh báo nếu trùng việc khác.
+  List<Widget> _routineHints() {
+    final day = _dueDate;
+    final title = _titleController.text.trim();
+    final widgets = <Widget>[];
+    if (day == null) {
+      return widgets;
+    }
+    final routine = title.isEmpty
+        ? null
+        : RoutineEngine.routineFor(title, day, _routines);
+    if (routine != null) {
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.auto_awesome_outlined, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Thói quen ${routine.cadenceLabel}: ${routine.timeLabel}',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _applyRoutine(routine, day),
+                child: const Text('Áp dụng'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final clashes = _clashes();
+    if (clashes.isNotEmpty) {
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            'Trùng khung giờ với: ${clashes.map((t) => '“${t.title}”').join(', ')}. '
+            'Nên bỏ hoặc dời một trong hai.',
+            style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+          ),
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  void _applyRoutine(Routine routine, DateTime day) {
+    setState(() {
+      _dueManual = true;
+      _dueDate = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        routine.startMinute ~/ 60,
+        routine.startMinute % 60,
+      );
+      _endAt = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        routine.endMinute ~/ 60,
+        routine.endMinute % 60,
+      );
+    });
+  }
+
+  /// Việc khác (không phải chính việc đang sửa) trùng khung giờ đang chọn.
+  List<TaskModel> _clashes() {
+    final start = _dueDate;
+    final end = _endAt;
+    if (start == null || end == null) {
+      return const [];
+    }
+    return RoutineEngine.overlapping(
+      start,
+      end,
+      LocalDb.getTasksSnapshot(),
+    ).where((t) => !_isEditing || t.id != widget.task!.id).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -542,18 +669,41 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                       : 'Hạn chót: ${_formatDueDate(_dueDate!)}',
                 ),
               ),
-              if (_dueDate != null)
+              if (_dueDate != null) ...[
+                OutlinedButton.icon(
+                  onPressed: _pickEndTime,
+                  style: OutlinedButton.styleFrom(
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    foregroundColor: const Color(0xFF172B35),
+                    side: BorderSide(
+                      color: Colors.black.withValues(alpha: 0.1),
+                    ),
+                  ),
+                  icon: const Icon(Icons.schedule_rounded),
+                  label: Text(
+                    _endAt == null
+                        ? 'Đặt giờ kết thúc (không bắt buộc)'
+                        : 'Kết thúc: ${formatClock(_endAt!.hour * 60 + _endAt!.minute)}',
+                  ),
+                ),
+                ..._routineHints(),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
                     onPressed: () => setState(() {
                       _dueDate = null;
+                      _endAt = null;
                       _dueManual = true;
                     }),
                     icon: const Icon(Icons.close, size: 16),
                     label: const Text('Bỏ hạn chót'),
                   ),
                 ),
+              ],
               const SizedBox(height: 24),
               _buildSubtasks(),
               const SizedBox(height: 24),

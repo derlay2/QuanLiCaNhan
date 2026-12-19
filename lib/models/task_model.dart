@@ -64,6 +64,11 @@ class TaskModel extends HiveObject {
   @HiveField(17, defaultValue: <String>[])
   List<String> attachmentStoragePaths;
 
+  /// Giờ kết thúc của khung giờ làm việc (dueDate là giờ bắt đầu). Null với việc
+  /// chỉ có một mốc giờ. Dùng để phát hiện trùng giờ và học thói quen.
+  @HiveField(18)
+  DateTime? endAt;
+
   /// False only while decoding older Firestore documents without attachment
   /// metadata; it is not persisted in Hive.
   bool attachmentMetadataAvailable;
@@ -88,6 +93,7 @@ class TaskModel extends HiveObject {
     this.attachmentMetadataAvailable = true,
     this.useAlarm,
     this.updatedAt,
+    this.endAt,
   }) : subtasks = subtasks ?? <SubTask>[],
        attachments = attachments ?? <String>[],
        history = history ?? <TaskHistoryEntry>[],
@@ -116,6 +122,7 @@ class TaskModel extends HiveObject {
     attachmentMetadataAvailable: attachmentMetadataAvailable,
     useAlarm: useAlarm,
     updatedAt: updatedAt,
+    endAt: endAt,
   );
 }
 

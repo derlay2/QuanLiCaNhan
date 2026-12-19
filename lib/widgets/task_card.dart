@@ -66,11 +66,20 @@ class TaskCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 14, 4, 12),
         child: Row(
           children: [
-            Checkbox(
-              value: task.isCompleted,
-              activeColor: const Color(0xFF25855A),
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: (_) => onToggleCompleted(),
+            // Key theo trạng thái để hiệu ứng "nảy" chạy lại mỗi lần tích hoặc bỏ tích.
+            TweenAnimationBuilder<double>(
+              key: ValueKey(task.isCompleted),
+              tween: Tween(begin: 0.75, end: 1.0),
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeOutBack,
+              builder: (context, scale, child) =>
+                  Transform.scale(scale: scale, child: child),
+              child: Checkbox(
+                value: task.isCompleted,
+                activeColor: const Color(0xFF25855A),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: (_) => onToggleCompleted(),
+              ),
             ),
             Expanded(
               child: Column(

@@ -64,14 +64,17 @@ void main() {
       expect(answer, isNot(contains('Họp nhóm')));
     });
 
-    test('A02 hôm nay có việc gì: có việc hôm nay, không có việc ngày khác', () {
-      final answer = LifeAssistant.answerDirectly(
-        'Hôm nay có việc gì?',
-        _data(),
-      );
-      expect(answer, contains('Nộp báo cáo'));
-      expect(answer, isNot(contains('Họp nhóm')));
-    });
+    test(
+      'A02 hôm nay có việc gì: có việc hôm nay, không có việc ngày khác',
+      () {
+        final answer = LifeAssistant.answerDirectly(
+          'Hôm nay có việc gì?',
+          _data(),
+        );
+        expect(answer, contains('Nộp báo cáo'));
+        expect(answer, isNot(contains('Họp nhóm')));
+      },
+    );
 
     test('A03 ngày mai có việc gì: trả về việc ngày 22/12', () {
       final answer = LifeAssistant.answerDirectly(
@@ -290,7 +293,11 @@ void main() {
     });
 
     test('E05 mấy ngày tới mặc định 3 ngày', () {
-      final reply = ScheduleChat.reply('Mấy ngày tới có gì?', _tasks, now: _now);
+      final reply = ScheduleChat.reply(
+        'Mấy ngày tới có gì?',
+        _tasks,
+        now: _now,
+      );
       expect(reply.text, contains('Nộp báo cáo'));
     });
 
@@ -334,10 +341,7 @@ void main() {
 
   group('F. Bộ phân tích giọng nói và văn bản tự do', () {
     test('F01 tách tên việc và giờ "mai 17h"', () {
-      final parsed = VoiceTaskParser.parse(
-        'Nộp báo cáo mai 17h',
-        now: _now,
-      );
+      final parsed = VoiceTaskParser.parse('Nộp báo cáo mai 17h', now: _now);
       expect(parsed.title, 'Nộp báo cáo');
       expect(parsed.dueDate, DateTime(2026, 12, 22, 17));
     });
@@ -367,10 +371,7 @@ void main() {
     });
 
     test('F06 "hàng tuần 8h" nhận lặp lại theo tuần', () {
-      final parsed = VoiceTaskParser.parse(
-        'Họp hàng tuần 8h',
-        now: _now,
-      );
+      final parsed = VoiceTaskParser.parse('Họp hàng tuần 8h', now: _now);
       expect(parsed.recurrence, TaskRecurrence.weekly);
     });
 

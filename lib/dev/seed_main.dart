@@ -34,14 +34,39 @@ Future<void> _seedIfEmpty() async {
       DateTime(day.year, day.month, day.day, hour, minute);
 
   final tasks = <_Seed>[
-    _Seed('Nộp báo cáo tuần cho sếp', at(today.subtract(const Duration(days: 2)), 17), 'work', 2),
-    _Seed('Gửi hóa đơn cho khách hàng', at(today.subtract(const Duration(days: 1)), 10), 'work', 2),
+    _Seed(
+      'Nộp báo cáo tuần cho sếp',
+      at(today.subtract(const Duration(days: 2)), 17),
+      'work',
+      2,
+    ),
+    _Seed(
+      'Gửi hóa đơn cho khách hàng',
+      at(today.subtract(const Duration(days: 1)), 10),
+      'work',
+      2,
+    ),
     _Seed('Họp nhóm dự án lúc 9h', at(today, 9), 'work', 2),
     _Seed('Mua quà sinh nhật mẹ', at(today, 18), 'personal', 1),
     _Seed('Đóng tiền điện', at(today, 21), 'personal', 2),
-    _Seed('Ôn tập chương 3 môn Toán', at(today.add(const Duration(days: 1)), 20), 'study', 1),
-    _Seed('Đặt lịch khám răng', at(today.add(const Duration(days: 1)), 8), 'health', 1),
-    _Seed('Hoàn thành bài tập Flutter', at(today.add(const Duration(days: 3)), 23, 59), 'study', 2),
+    _Seed(
+      'Ôn tập chương 3 môn Toán',
+      at(today.add(const Duration(days: 1)), 20),
+      'study',
+      1,
+    ),
+    _Seed(
+      'Đặt lịch khám răng',
+      at(today.add(const Duration(days: 1)), 8),
+      'health',
+      1,
+    ),
+    _Seed(
+      'Hoàn thành bài tập Flutter',
+      at(today.add(const Duration(days: 3)), 23, 59),
+      'study',
+      2,
+    ),
     _Seed('Chạy bộ 5km', null, 'health', 0),
     _Seed('Đọc sách Atomic Habits', null, 'personal', 0),
   ];
@@ -59,13 +84,55 @@ Future<void> _seedIfEmpty() async {
   final expenses = <_ExpenseSeed>[
     _ExpenseSeed(45000, false, 'food', today, 'Cơm trưa văn phòng'),
     _ExpenseSeed(30000, false, 'transport', today, 'Đổ xăng'),
-    _ExpenseSeed(120000, false, 'food', today.subtract(const Duration(days: 1)), 'Đi ăn với bạn'),
-    _ExpenseSeed(350000, false, 'shopping', today.subtract(const Duration(days: 2)), 'Mua áo khoác'),
-    _ExpenseSeed(1200000, false, 'bills', today.subtract(const Duration(days: 3)), 'Tiền điện nước'),
-    _ExpenseSeed(200000, false, 'entertainment', today.subtract(const Duration(days: 4)), 'Xem phim cuối tuần'),
-    _ExpenseSeed(60000, false, 'health', today.subtract(const Duration(days: 5)), 'Mua thuốc'),
-    _ExpenseSeed(15000000, true, 'salary', today.subtract(const Duration(days: 7)), 'Lương tháng'),
-    _ExpenseSeed(2000000, true, 'business', today.subtract(const Duration(days: 4)), 'Freelance thiết kế'),
+    _ExpenseSeed(
+      120000,
+      false,
+      'food',
+      today.subtract(const Duration(days: 1)),
+      'Đi ăn với bạn',
+    ),
+    _ExpenseSeed(
+      350000,
+      false,
+      'shopping',
+      today.subtract(const Duration(days: 2)),
+      'Mua áo khoác',
+    ),
+    _ExpenseSeed(
+      1200000,
+      false,
+      'bills',
+      today.subtract(const Duration(days: 3)),
+      'Tiền điện nước',
+    ),
+    _ExpenseSeed(
+      200000,
+      false,
+      'entertainment',
+      today.subtract(const Duration(days: 4)),
+      'Xem phim cuối tuần',
+    ),
+    _ExpenseSeed(
+      60000,
+      false,
+      'health',
+      today.subtract(const Duration(days: 5)),
+      'Mua thuốc',
+    ),
+    _ExpenseSeed(
+      15000000,
+      true,
+      'salary',
+      today.subtract(const Duration(days: 7)),
+      'Lương tháng',
+    ),
+    _ExpenseSeed(
+      2000000,
+      true,
+      'business',
+      today.subtract(const Duration(days: 4)),
+      'Freelance thiết kế',
+    ),
   ];
 
   for (final e in expenses) {
@@ -89,7 +156,13 @@ class _Seed {
 }
 
 class _ExpenseSeed {
-  const _ExpenseSeed(this.amount, this.isIncome, this.categoryId, this.date, this.note);
+  const _ExpenseSeed(
+    this.amount,
+    this.isIncome,
+    this.categoryId,
+    this.date,
+    this.note,
+  );
 
   final int amount;
   final bool isIncome;

@@ -27,11 +27,39 @@ void main() {
     expect(picked.last.id, '2');
   });
 
+  test(
+    'tom tat tung thong bao: lay toi da 10 cai moi nhat, moi nhat dung truoc',
+    () {
+      final items = [
+        for (var i = 0; i < 12; i++)
+          _n('$i', base.add(Duration(hours: i)), 'Thư $i', 'Nội dung.'),
+      ];
+      final targets = EmailSummarizer.summarizeTargets(items);
+
+      expect(targets.length, EmailSummarizer.maxSummarized);
+      expect(targets.first.id, '11');
+      expect(targets.last.id, '2');
+    },
+  );
+
+  test('prompt cho tung thong bao chua dung dung mot thong bao', () {
+    final item = _n('a', base, 'Hóa đơn điện', 'Số tiền 450.000 đ, hạn 25/12.');
+    final prompt = EmailSummarizer.promptForOne(item);
+
+    expect(prompt, contains(EmailSummarizer.lineFor(item)));
+    expect(prompt, contains('450.000'));
+    expect(prompt, contains('25/12'));
+  });
+
   test('chia thanh nhieu prompt, moi prompt khong vuot ngan sach ky tu', () {
     final items = [
       for (var i = 0; i < 30; i++)
-        _n('$i', base.add(Duration(hours: i)), 'Thư số $i',
-            'Nội dung rất dài không có dấu chấm ' * 8),
+        _n(
+          '$i',
+          base.add(Duration(hours: i)),
+          'Thư số $i',
+          'Nội dung rất dài không có dấu chấm ' * 8,
+        ),
     ];
     final prompts = EmailSummarizer.batchPrompts(items);
 

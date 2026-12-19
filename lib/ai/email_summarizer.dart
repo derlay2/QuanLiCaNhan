@@ -56,6 +56,26 @@ class EmailSummarizer {
         'Hãy tóm tắt ngắn gọn các thông báo này và nêu việc cần làm nếu có.';
   }
 
+  /// Số thông báo mới nhất được model tóm tắt, mỗi thông báo một lần gọi riêng.
+  static const maxSummarized = 10;
+
+  /// Các thông báo sẽ được model tóm tắt, mới nhất đứng trước.
+  static List<GmailNotification> summarizeTargets(
+    List<GmailNotification> items,
+  ) {
+    final sorted = [...items]
+      ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
+    return sorted.take(maxSummarized).toList();
+  }
+
+  /// Nội dung một thông báo đã rút gọn: đây là văn bản đưa cho model và cũng là
+  /// nguồn để kiểm tra ngày giờ, số tiền trong câu trả lời.
+  static String lineFor(GmailNotification item) => _line(item);
+
+  /// Prompt cho đúng một thông báo, để model không phải gom nhiều thông báo cùng lúc.
+  static String promptForOne(GmailNotification item) =>
+      'Thông báo:\n${_line(item)}\nHãy viết đúng một câu tóm tắt cho thông báo này.';
+
   /// Bản tóm tắt không cần model, dùng khi model không chạy được.
   static String plainSummary(List<GmailNotification> items) {
     if (items.isEmpty) {

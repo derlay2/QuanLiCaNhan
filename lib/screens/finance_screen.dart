@@ -148,6 +148,28 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  /// Hỏi xác nhận trước khi xóa khoản chi bằng cách vuốt.
+  Future<bool> _confirmDelete(ExpenseModel expense) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Xóa khoản chi?'),
+        content: Text('Xóa khoản ${formatMoney(expense.amount)} này?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _delete(ExpenseModel expense) async {
     final deleted = expense.copy();
     // Gỡ khỏi danh sách ngay để Dismissible đã vuốt không còn trong cây widget.
@@ -495,6 +517,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                       color: Colors.white,
                     ),
                   ),
+                  confirmDismiss: (_) => _confirmDelete(expense),
                   onDismissed: (_) => _delete(expense),
                   child: _ExpenseTile(
                     expense: expense,

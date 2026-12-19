@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../database/expense_db.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +16,7 @@ import '../services/vietnamese_tts.dart';
 import '../widgets/deadline_import_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
 import '../services/focus_timer_controller.dart';
+import '../widgets/daily_progress_card.dart';
 import '../widgets/habit_tracker_card.dart';
 import '../widgets/home/home_widgets.dart';
 import '../widgets/task_card.dart';
@@ -264,8 +266,44 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _toggleCompleted(TaskModel task) async {
+    final wasDone = task.isCompleted;
     await LocalDb.toggleCompleted(task.id);
     await _reloadTasks();
+    if (!mounted || wasDone) {
+      return;
+    }
+    // Chỉ thông báo khi đánh dấu hoàn thành. Hoàn tác gọi lại đúng thao tác đó.
+    HapticFeedback.lightImpact();
+    final todayAllDone =
+        _todayTasks.isNotEmpty && _todayTasks.every((t) => t.isCompleted);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            todayAllDone
+                ? 'Xong hết việc hôm nay, giỏi lắm!'
+                : 'Đã hoàn thành “${task.title}”',
+          ),
+          action: SnackBarAction(
+            label: 'Hoàn tác',
+            onPressed: () async {
+              await LocalDb.toggleCompleted(task.id);
+              await _reloadTasks();
+            },
+          ),
+        ),
+      );
+  }
+
+  /// Công việc có hạn chót trong ngày hôm nay, dùng cho thanh tiến độ.
+  List<TaskModel> get _todayTasks {
+    final today = DateTime.now();
+    return _tasks
+        .where(
+          (t) => t.dueDate != null && DateUtils.isSameDay(t.dueDate, today),
+        )
+        .toList();
   }
 
   /// Tạo bản sao của [task] vào [day], giữ giờ hạn chót gốc (mặc định 09:00).
@@ -831,6 +869,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               task.dueDate!.isBefore(DateTime.now()),
                         )
                         .length,
+                  ),
+                  const SizedBox(height: 14),
+                  DailyProgressCard(
+                    done: _todayTasks.where((t) => t.isCompleted).length,
+                    total: _todayTasks.length,
                   ),
                   const SizedBox(height: 14),
                   HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),

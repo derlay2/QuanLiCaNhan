@@ -27,9 +27,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   String? _error;
   List<GmailNotification> _notifications = [];
   Set<String> _watched = {NotificationSource.gmail.packageName};
-  List<String> _batchSummaries = [];
-  int _batchDone = 0;
-  int _batchTotal = 0;
+  List<String> _summaryLines = [];
+  int _summaryDone = 0;
+  int _summaryTotal = 0;
   bool _summarizing = false;
 
   bool get _isAndroid =>
@@ -101,43 +101,45 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
-  /// Tóm tắt toàn bộ thông báo đang hiển thị bằng model trên máy, chia thành
-  /// nhiều phần chạy lần lượt. Mỗi phần vẫn qua kiểm tra ngày giờ; phần nào không
-  /// đủ chắc chắn sẽ ghi rõ. Danh sách bên dưới luôn là nguồn đối chiếu.
+  /// Tóm tắt từng thông báo (tối đa [EmailSummarizer.maxSummarized] cái mới nhất)
+  /// bằng model trên máy, mỗi thông báo một lần gọi và ra đúng một dòng. Nếu model
+  /// không viết được câu đáng tin cho thông báo nào, dòng đó giữ nguyên tiêu đề
+  /// và nội dung gốc, nên không thông báo nào biến mất khỏi bản tóm tắt.
   Future<void> _summarize() async {
-    final prompts = EmailSummarizer.batchPrompts(_digest.notifications);
+    final targets = EmailSummarizer.summarizeTargets(_digest.notifications);
     setState(() {
       _summarizing = true;
-      _batchSummaries = [];
-      _batchDone = 0;
-      _batchTotal = prompts.length;
+      _summaryLines = [];
+      _summaryDone = 0;
+      _summaryTotal = targets.length;
     });
+    var modelUnavailable = false;
     try {
-      for (final prompt in prompts) {
-        final checked = await LocalAssistantLlm.replyChecked(
-          prompt,
-          source: prompt,
-          instruction: LocalAssistantLlm.emailInstruction,
-        );
+      for (final item in targets) {
+        final source = EmailSummarizer.lineFor(item);
+        String? sentence;
+        if (!modelUnavailable) {
+          try {
+            sentence = await LocalAssistantLlm.replyChecked(
+              EmailSummarizer.promptForOne(item),
+              source: source,
+              instruction: LocalAssistantLlm.itemInstruction,
+              requireSourceWords: true,
+            );
+          } catch (error, stackTrace) {
+            AppLog.error('email_summary_panel', error, stackTrace);
+            modelUnavailable = true;
+          }
+        }
         if (!mounted) {
           return;
         }
         setState(() {
-          _batchSummaries = [
-            ..._batchSummaries,
-            checked ?? 'Không đủ chắc chắn để tóm tắt phần này.',
+          _summaryLines = [
+            ..._summaryLines,
+            sentence != null ? '• $sentence' : '• $source',
           ];
-          _batchDone++;
-        });
-      }
-    } catch (error, stackTrace) {
-      AppLog.error('email_summary_panel', error, stackTrace);
-      if (mounted) {
-        setState(() {
-          _batchSummaries = [
-            ..._batchSummaries,
-            'Trợ lý trên máy không chạy được. Danh sách bên dưới vẫn đúng.',
-          ];
+          _summaryDone++;
         });
       }
     } finally {
@@ -333,7 +335,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
                 _hint('Chưa có thông báo trong 7 ngày. Chọn ứng dụng ở trên.')
               else ...[
                 _actions(),
-                if (_summarizing || _batchSummaries.isNotEmpty) _summaryBox(),
+                if (_summarizing || _summaryLines.isNotEmpty) _summaryBox(),
                 const SizedBox(height: 2),
                 for (final item in shown) _row(item),
                 if (hidden > 0)
@@ -456,7 +458,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             label: Text(
               _summarizing
-                  ? 'Đang tóm tắt $_batchDone/$_batchTotal...'
+                  ? 'Đang tóm tắt $_summaryDone/$_summaryTotal...'
                   : 'Tóm tắt tất cả',
             ),
           ),
@@ -483,31 +485,16 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < _batchSummaries.length; i++) ...[
-            if (_batchTotal > 1)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text(
-                  'Phần ${i + 1}/$_batchTotal',
-                  style: TextStyle(
-                    color: Colors.grey.shade700,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            Text(
-              _batchSummaries[i],
-              style: const TextStyle(height: 1.4, fontSize: 13),
-            ),
+          for (final line in _summaryLines) ...[
+            Text(line, style: const TextStyle(height: 1.4, fontSize: 13)),
             const SizedBox(height: 6),
           ],
-          if (_summarizing && _batchSummaries.isEmpty)
+          if (_summarizing && _summaryLines.isEmpty)
             const Text(
               'Đang đọc thông báo...',
               style: TextStyle(height: 1.4, fontSize: 13),
             ),
-          if (!_summarizing && _batchSummaries.isNotEmpty) ...[
+          if (!_summarizing && _summaryLines.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'Trợ lý trên máy, có thể sai. Đối chiếu với danh sách bên dưới.',

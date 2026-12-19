@@ -4,6 +4,7 @@ import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
+import 'routine_engine.dart';
 import 'suggestion.dart';
 
 /// Dữ liệu đầu vào cho [HabitEngine].
@@ -48,6 +49,7 @@ class HabitEngine {
     ?_reminderLead(input),
     ..._lateCategories(input),
     ..._recurringTasks(input),
+    ..._timeConflicts(input),
   ];
 
   static List<Suggestion> financeSuggestions(HabitInput input) => [
@@ -360,6 +362,28 @@ class HabitEngine {
       );
     }
     return result;
+  }
+
+  /// Việc trùng giờ trong 14 ngày tới, kèm lời khuyên nên bỏ việc nào.
+  static List<Suggestion> _timeConflicts(HabitInput input) {
+    final routines = RoutineEngine.learn(input.tasks, input.now);
+    final conflicts = RoutineEngine.conflicts(
+      input.tasks,
+      input.now,
+      routines: routines,
+    );
+    return [
+      for (final conflict in conflicts.take(3))
+        Suggestion(
+          id: 'time_conflict:${conflict.drop.id}:${conflict.keep.id}',
+          type: SuggestionType.timeConflict,
+          title: 'Hai việc trùng giờ',
+          message: conflict.advice,
+          icon: Icons.event_busy_rounded,
+          color: const Color(0xFFC64B3C),
+          weight: 0.8,
+        ),
+    ];
   }
 
   static List<Suggestion> _recurringTasks(HabitInput input) {

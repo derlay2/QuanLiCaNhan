@@ -36,4 +36,26 @@ void main() {
     expect(LlmGuard.isGrounded('Họp lúc 9h ngày 22/12.', src), isFalse);
     expect(LlmGuard.unmatchedTokens('Họp lúc 9h ngày 22/12.', src), ['9h']);
   });
+
+  test(
+    'câu có chủ đề không có trong nguồn (không có ngày giờ) thì không đạt',
+    () {
+      const src = 'Xác nhận đơn hàng #4821. Đơn hàng đã được xác nhận.';
+      expect(
+        LlmGuard.hasOnlySourceWords(
+          'Có sự cố bảo mật tài khoản cần kiểm tra.',
+          src,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('câu chỉ dùng từ có trong nguồn thì đạt', () {
+    const src = 'Đơn hàng đã được xác nhận, giao dự kiến ngày 20/12.';
+    expect(
+      LlmGuard.hasOnlySourceWords('Đơn hàng đã được xác nhận.', src),
+      isTrue,
+    );
+  });
 }
