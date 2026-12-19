@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/task_model.dart';
+import '../theme/app_theme.dart';
 import '../utils/priority_algorithm.dart';
 import '../utils/task_options.dart';
 
@@ -56,10 +57,10 @@ class TaskCard extends StatelessWidget {
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: Colors.white,
+      color: AppTheme.cardColor(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: Colors.black.withValues(alpha: 0.05)),
+        side: BorderSide(color: AppTheme.cardBorder(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 4, 12),
@@ -84,8 +85,8 @@ class TaskCard extends StatelessWidget {
                           ? TextDecoration.lineThrough
                           : TextDecoration.none,
                       color: task.isCompleted
-                          ? Colors.grey
-                          : const Color(0xFF172B35),
+                          ? AppTheme.mutedText(context)
+                          : AppTheme.ink(context),
                     ),
                   ),
                   const SizedBox(height: 10),

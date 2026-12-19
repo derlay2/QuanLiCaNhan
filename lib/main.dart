@@ -20,6 +20,7 @@ import 'services/notification_service.dart';
 import 'services/settings_service.dart';
 import 'services/sync_service.dart';
 import 'screens/root_screen.dart';
+import 'theme/app_theme.dart';
 import 'services/auth_service.dart';
 import 'widgets/app_lock_gate.dart';
 
@@ -109,10 +110,11 @@ class _MyAppState extends State<MyApp> {
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       title: 'Quản lý cá nhân',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      // Tạm khóa ở chế độ sáng: nhiều màn hình còn đặt màu cứng (259 chỗ),
+      // bật theme tối lúc này làm chữ và thẻ bị mất tương phản.
+      themeMode: ThemeMode.light,
       home: const _AuthGate(),
       // Khóa ứng dụng (nếu người dùng bật) phủ lên toàn bộ màn hình.
       builder: (context, child) => AppLockGate(child: child),

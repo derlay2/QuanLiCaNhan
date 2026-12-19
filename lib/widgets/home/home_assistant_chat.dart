@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../ai/schedule_chat.dart';
 import '../../database/local_db.dart';
 import '../../models/task_model.dart';
+import '../../theme/app_theme.dart';
 import '../hold_to_talk_button.dart';
 
 /// Khung chat trên màn hình chính. Đặt lịch, dời, hủy và tóm tắt tuần hoặc vài
@@ -186,7 +187,7 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
                       isDense: true,
                       hintText: 'Hỏi hoặc ra lệnh cho trợ lý',
                       filled: true,
-                      fillColor: const Color(0xFFF5F7F8),
+                      fillColor: AppTheme.inputFill(context),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide.none,
@@ -197,7 +198,10 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
                 IconButton(
                   tooltip: 'Gửi',
                   onPressed: () => _send(_input.text),
-                  icon: const Icon(Icons.send_rounded, color: _accent),
+                  icon: Icon(
+                    Icons.send_rounded,
+                    color: AppTheme.accent(context),
+                  ),
                 ),
                 HoldToTalkButton(compact: true, onFinished: _send),
               ],
@@ -218,7 +222,9 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         constraints: const BoxConstraints(maxWidth: 300),
         decoration: BoxDecoration(
-          color: isUser ? _accent : const Color(0xFFEEF2F4),
+          color: isUser
+              ? AppTheme.accent(context)
+              : AppTheme.bubbleFill(context),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
@@ -228,7 +234,9 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
             Text(
               line.text,
               style: TextStyle(
-                color: isUser ? Colors.white : Colors.black87,
+                color: isUser
+                    ? AppTheme.onAccent(context)
+                    : AppTheme.ink(context),
                 height: 1.35,
               ),
             ),

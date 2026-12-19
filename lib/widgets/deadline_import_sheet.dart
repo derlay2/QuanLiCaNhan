@@ -59,6 +59,10 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
   /// Số công việc nhận diện được nhưng đã có sẵn trong danh sách.
   int _duplicateCount = 0;
   Set<int> _selected = {};
+
+  /// Tên do người dùng sửa, theo chỉ số trong [_found]. OCR hay sai dấu tiếng
+  /// Việt, nên người dùng có thể sửa trước khi lưu.
+  final Map<int, String> _titleEdits = {};
   bool _isSaving = false;
   String? _sourceLabel;
 
@@ -89,7 +93,33 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
       _duplicateCount = found.length - unseen.length;
       _found = unseen;
       _selected = {for (var i = 0; i < unseen.length; i++) i};
+      _titleEdits.clear();
     });
+  }
+
+  /// Công việc tại [index], với tên đã sửa nếu có.
+  DetectedDeadline _itemAt(int index) {
+    final item = _found[index];
+    final edited = _titleEdits[index];
+    if (edited == null) {
+      return item;
+    }
+    return DetectedDeadline(
+      source: item.source,
+      title: edited,
+      dueDate: item.dueDate,
+    );
+  }
+
+  Future<void> _editTitle(int index) async {
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => _RenameDialog(initial: _itemAt(index).title),
+    );
+    if (result == null || result.isEmpty || !mounted) {
+      return;
+    }
+    setState(() => _titleEdits[index] = result);
   }
 
   void _onTextChanged(String value) {
@@ -188,7 +218,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     setState(() => _isSaving = true);
     final chosen = [
       for (var i = 0; i < _found.length; i++)
-        if (_selected.contains(i)) _found[i],
+        if (_selected.contains(i)) _itemAt(i),
     ];
     for (final item in chosen) {
       await LocalDb.createTask(
@@ -322,9 +352,14 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
               child: ListView.builder(
                 itemCount: _found.length,
                 itemBuilder: (context, index) {
-                  final item = _found[index];
+                  final item = _itemAt(index);
                   return CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
+                    secondary: IconButton(
+                      tooltip: 'Sửa tên',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: _isSaving ? null : () => _editTitle(index),
+                    ),
                     value: _selected.contains(index),
                     onChanged: _isSaving
                         ? null
@@ -365,6 +400,51 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Hộp thoại sửa tên. Controller nằm trong State để chỉ bị hủy sau khi
+/// hộp thoại đã đóng xong, tránh lỗi TextField còn dùng controller đã hủy.
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Sửa tên công việc'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 160,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Lưu'),
+        ),
+      ],
     );
   }
 }

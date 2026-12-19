@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../database/expense_db.dart';
+import '../theme/app_theme.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
@@ -260,6 +261,44 @@ class _HomeScreenState extends State<HomeScreen> {
     await _reloadTasks();
   }
 
+  /// Tạo bản sao của [task] vào [day], giữ giờ hạn chót gốc (mặc định 09:00).
+  /// Công việc gốc không đổi. Bản sao không chép việc con và tệp đính kèm.
+  Future<void> _copyTaskToDay(TaskModel task, DateTime day) async {
+    final source = task.dueDate;
+    final dueDate = DateTime(
+      day.year,
+      day.month,
+      day.day,
+      source?.hour ?? 9,
+      source?.minute ?? 0,
+    );
+    final copy = await LocalDb.createTask(
+      title: task.title,
+      dueDate: dueDate,
+      categoryId: task.categoryId,
+      priorityLevel: task.priorityLevel,
+      recurrenceType: task.recurrenceType,
+      note: task.note,
+      historyDescription: 'Sao chép từ “${task.title}”',
+      useAlarm: task.useAlarm,
+    );
+    await _reloadTasks();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _selectedCalendarDate = DateUtils.dateOnly(dueDate));
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            'Đã thêm “${copy.title}” vào ${dueDate.day.toString().padLeft(2, '0')}/'
+            '${dueDate.month.toString().padLeft(2, '0')}/${dueDate.year}',
+          ),
+        ),
+      );
+  }
+
   Future<void> _deleteTask(TaskModel task) async {
     final shouldDelete = await showDialog<bool>(
       context: context,
@@ -399,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     'Hạn chót',
                     style: TextStyle(
-                      color: Colors.grey.shade700,
+                      color: AppTheme.mutedText(context),
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -444,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text(
                     'Sắp xếp',
                     style: TextStyle(
-                      color: Colors.grey.shade700,
+                      color: AppTheme.mutedText(context),
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -495,9 +534,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final visibleTasks = _visibleTasks;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7F8),
+      backgroundColor: AppTheme.pageBackground(context),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF5F7F8),
+        backgroundColor: AppTheme.pageBackground(context),
         titleSpacing: 20,
         title: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -663,7 +702,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: const Icon(Icons.close_rounded),
                       ),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: AppTheme.inputFill(context),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none,
@@ -690,6 +729,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPreviousMonth: () => _changeMonth(-1),
                   onNextMonth: () => _changeMonth(1),
                   onDateSelected: _selectCalendarDate,
+                  onTaskDropped: _copyTaskToDay,
                 ),
                 const SizedBox(height: 14),
                 SelectedDaySummary(
@@ -729,12 +769,26 @@ class _HomeScreenState extends State<HomeScreen> {
               ...visibleTasks.map(
                 (task) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: TaskCard(
-                    task: task,
-                    onToggleCompleted: () => _toggleCompleted(task),
-                    onEdit: () => _goToEditTask(task),
-                    onDelete: () => _deleteTask(task),
-                    onSpeak: () => _speakTask(task),
+                  child: LongPressDraggable<TaskModel>(
+                    data: task,
+                    feedback: _TaskDragFeedback(task: task),
+                    childWhenDragging: Opacity(
+                      opacity: 0.4,
+                      child: TaskCard(
+                        task: task,
+                        onToggleCompleted: () => _toggleCompleted(task),
+                        onEdit: () => _goToEditTask(task),
+                        onDelete: () => _deleteTask(task),
+                        onSpeak: () => _speakTask(task),
+                      ),
+                    ),
+                    child: TaskCard(
+                      task: task,
+                      onToggleCompleted: () => _toggleCompleted(task),
+                      onEdit: () => _goToEditTask(task),
+                      onDelete: () => _deleteTask(task),
+                      onSpeak: () => _speakTask(task),
+                    ),
                   ),
                 ),
               ),
@@ -745,8 +799,8 @@ class _HomeScreenState extends State<HomeScreen> {
         // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
         heroTag: 'task_fab',
         onPressed: _goToAddTask,
-        backgroundColor: const Color(0xFF176B87),
-        foregroundColor: Colors.white,
+        backgroundColor: AppTheme.accent(context),
+        foregroundColor: AppTheme.onAccent(context),
         icon: const Icon(Icons.add_rounded),
         label: const Text('Thêm công việc'),
       ),
@@ -814,6 +868,46 @@ class _SummaryLine extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Bản xem trước khi kéo một công việc, hiện tên và hạn chót.
+class _TaskDragFeedback extends StatelessWidget {
+  const _TaskDragFeedback({required this.task});
+
+  final TaskModel task;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width - 48;
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.cardColor(context),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.accent(context), width: 1.5),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x33000000),
+              blurRadius: 12,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Text(
+          task.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: AppTheme.ink(context),
+          ),
+        ),
       ),
     );
   }

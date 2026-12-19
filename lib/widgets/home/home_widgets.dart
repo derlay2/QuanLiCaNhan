@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/task_model.dart';
+import '../../theme/app_theme.dart';
 
 /// Các widget con của màn hình chính: lịch nhắc, tóm tắt ngày và trạng thái trống.
 class ReminderCalendar extends StatelessWidget {
@@ -12,6 +13,7 @@ class ReminderCalendar extends StatelessWidget {
     required this.onPreviousMonth,
     required this.onNextMonth,
     required this.onDateSelected,
+    this.onTaskDropped,
   });
 
   final DateTime focusedMonth;
@@ -20,6 +22,9 @@ class ReminderCalendar extends StatelessWidget {
   final VoidCallback onPreviousMonth;
   final VoidCallback onNextMonth;
   final ValueChanged<DateTime> onDateSelected;
+
+  /// Thả một công việc (kéo từ danh sách) vào một ngày để tạo bản sao ở ngày đó.
+  final void Function(TaskModel task, DateTime day)? onTaskDropped;
 
   static const _monthNames = [
     'Tháng 1',
@@ -46,22 +51,26 @@ class ReminderCalendar extends StatelessWidget {
     ).day;
     final leadingDays = firstDay.weekday - 1;
     final cellCount = ((leadingDays + daysInMonth + 6) ~/ 7) * 7;
+    final accent = AppTheme.accent(context);
+    final onAccent = AppTheme.onAccent(context);
+    final ink = AppTheme.ink(context);
+    final muted = AppTheme.mutedText(context);
+    final faint = AppTheme.faintText(context);
+    final warn = const Color(0xFFE08E0B);
+    final done = const Color(0xFF25855A);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardColor(context),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+        border: Border.all(color: AppTheme.cardBorder(context)),
       ),
       child: Column(
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.notifications_active_outlined,
-                color: Color(0xFF176B87),
-              ),
+              Icon(Icons.notifications_active_outlined, color: accent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text.rich(
@@ -69,16 +78,17 @@ class ReminderCalendar extends StatelessWidget {
                     children: [
                       TextSpan(
                         text: _monthNames[focusedMonth.month - 1],
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
+                          color: ink,
                         ),
                       ),
                       TextSpan(
                         text: ' ${focusedMonth.year}',
                         style: TextStyle(
                           fontSize: 15,
-                          color: Colors.grey.shade600,
+                          color: muted,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -112,7 +122,7 @@ class ReminderCalendar extends StatelessWidget {
                         day,
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.grey.shade500,
+                          color: faint,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -149,19 +159,19 @@ class ReminderCalendar extends StatelessWidget {
               final isSelected = DateUtils.isSameDay(date, selectedDate);
               final isToday = DateUtils.isSameDay(date, DateTime.now());
 
-              return InkWell(
+              final cell = InkWell(
                 borderRadius: BorderRadius.circular(12),
                 onTap: () => onDateSelected(date),
                 child: Container(
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? const Color(0xFF176B87)
+                        ? accent
                         : isToday
-                        ? const Color(0xFFE5F2F5)
+                        ? AppTheme.accentTint(context)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(12),
                     border: isToday && !isSelected
-                        ? Border.all(color: const Color(0xFF176B87))
+                        ? Border.all(color: accent)
                         : null,
                   ),
                   child: Column(
@@ -170,9 +180,7 @@ class ReminderCalendar extends StatelessWidget {
                       Text(
                         '$dayNumber',
                         style: TextStyle(
-                          color: isSelected
-                              ? Colors.white
-                              : const Color(0xFF172B35),
+                          color: isSelected ? onAccent : ink,
                           fontWeight: isToday || isSelected
                               ? FontWeight.w800
                               : FontWeight.w500,
@@ -197,10 +205,10 @@ class ReminderCalendar extends StatelessWidget {
                                           ),
                                           decoration: BoxDecoration(
                                             color: isSelected
-                                                ? Colors.white
+                                                ? onAccent
                                                 : task.isCompleted
-                                                ? const Color(0xFF25855A)
-                                                : const Color(0xFFE08E0B),
+                                                ? done
+                                                : warn,
                                             shape: BoxShape.circle,
                                           ),
                                         ),
@@ -212,14 +220,32 @@ class ReminderCalendar extends StatelessWidget {
                   ),
                 ),
               );
+
+              if (onTaskDropped == null) {
+                return cell;
+              }
+              return DragTarget<TaskModel>(
+                onWillAcceptWithDetails: (_) => true,
+                onAcceptWithDetails: (details) =>
+                    onTaskDropped!(details.data, date),
+                builder: (context, candidates, _) => candidates.isEmpty
+                    ? cell
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: accent, width: 2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: cell,
+                      ),
+              );
             },
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              CalendarLegend(color: const Color(0xFFE08E0B), label: 'Có nhắc'),
+              CalendarLegend(color: warn, label: 'Có nhắc'),
               const SizedBox(width: 16),
-              CalendarLegend(color: const Color(0xFF25855A), label: 'Đã xong'),
+              CalendarLegend(color: done, label: 'Đã xong'),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -227,7 +253,7 @@ class ReminderCalendar extends StatelessWidget {
                   textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  style: TextStyle(fontSize: 11, color: faint),
                 ),
               ),
             ],
@@ -257,7 +283,10 @@ class CalendarLegend extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+          style: TextStyle(
+            fontSize: 11,
+            color: AppTheme.mutedText(context),
+          ),
         ),
       ],
     );
@@ -288,16 +317,19 @@ class SelectedDaySummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = AppTheme.accent(context);
+    final ink = AppTheme.ink(context);
+    final muted = AppTheme.mutedText(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEAF4F5),
+        color: AppTheme.accentTint(context),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.event_note_rounded, color: Color(0xFF176B87)),
+          Icon(Icons.event_note_rounded, color: accent),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -305,13 +337,13 @@ class SelectedDaySummary extends StatelessWidget {
               children: [
                 Text(
                   'Nhắc ngày ${_formatDate(date)}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                  style: TextStyle(fontWeight: FontWeight.w800, color: ink),
                 ),
                 const SizedBox(height: 4),
                 if (tasks.isEmpty)
                   Text(
                     'Không có công việc nào được nhắc',
-                    style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                    style: TextStyle(color: muted, fontSize: 13),
                   )
                 else
                   ...tasks.map(
@@ -322,9 +354,7 @@ class SelectedDaySummary extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: task.isCompleted
-                              ? Colors.grey.shade600
-                              : const Color(0xFF172B35),
+                          color: task.isCompleted ? muted : ink,
                           decoration: task.isCompleted
                               ? TextDecoration.lineThrough
                               : null,
@@ -340,10 +370,7 @@ class SelectedDaySummary extends StatelessWidget {
               padding: const EdgeInsets.only(left: 8),
               child: Text(
                 '${tasks.length}',
-                style: const TextStyle(
-                  color: Color(0xFF176B87),
-                  fontWeight: FontWeight.w800,
-                ),
+                style: TextStyle(color: accent, fontWeight: FontWeight.w800),
               ),
             ),
         ],
@@ -371,9 +398,9 @@ class HomeSummaryTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardColor(context),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+        border: Border.all(color: AppTheme.cardBorder(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,14 +409,21 @@ class HomeSummaryTile extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.ink(context),
+            ),
           ),
           const SizedBox(height: 2),
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            style: TextStyle(
+              fontSize: 11,
+              color: AppTheme.mutedText(context),
+            ),
           ),
         ],
       ),
@@ -404,19 +438,31 @@ class HomeEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = AppTheme.ink(context);
+    final muted = AppTheme.mutedText(context);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppTheme.cardColor(context),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         children: [
-          Icon(Icons.inbox_rounded, size: 52, color: Colors.blueGrey.shade200),
+          Icon(
+            Icons.inbox_rounded,
+            size: 52,
+            color: AppTheme.isDark(context)
+                ? AppTheme.mutedText(context)
+                : Colors.blueGrey.shade200,
+          ),
           const SizedBox(height: 14),
           Text(
             hasTasks ? 'Không có việc phù hợp' : 'Chưa có công việc nào',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: ink,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -424,7 +470,7 @@ class HomeEmptyState extends StatelessWidget {
                 ? 'Thử chọn bộ lọc khác để xem thêm.'
                 : 'Bắt đầu bằng một việc nhỏ hôm nay.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey.shade600),
+            style: TextStyle(color: muted),
           ),
         ],
       ),

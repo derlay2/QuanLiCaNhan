@@ -182,6 +182,32 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   }
 
   Future<void> _openAccessSettings() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Đọc thông báo trên máy'),
+        content: const Text(
+          'Ứng dụng chỉ đọc tiêu đề và nội dung thông báo từ các ứng dụng '
+          'bạn chọn (mặc định là Gmail). Thông báo được lưu trên thiết bị, '
+          'tối đa 500 mục và tự xóa sau 30 ngày.\n\n'
+          'Không có gì được gửi lên mạng hay bên ngoài. Tóm tắt do model '
+          'chạy trên máy tạo ra.\n\n'
+          'Bạn có thể xóa dữ liệu đã lưu hoặc thu hồi quyền bất cứ lúc nào '
+          'trong Cài đặt thông báo của Android.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Tiếp tục'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return;
     try {
       await GmailNotificationService.openNotificationAccessSettings();
     } catch (error) {
