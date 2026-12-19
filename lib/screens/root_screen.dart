@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'finance_screen.dart';
+import 'focus_screen.dart';
 import 'home_screen.dart';
 
-/// Khung chính với thanh điều hướng giữa Công việc và Chi tiêu.
+/// Khung chính với thanh điều hướng giữa Công việc, Tập trung và Chi tiêu.
 class RootScreen extends StatefulWidget {
   const RootScreen({super.key});
 
@@ -20,7 +21,7 @@ class _RootScreenState extends State<RootScreen> {
       // Giữ trạng thái từng tab (vị trí cuộn, bộ lọc...) khi chuyển qua lại.
       body: IndexedStack(
         index: _index,
-        children: const [HomeScreen(), FinanceScreen()],
+        children: const [HomeScreen(), FocusScreen(), FinanceScreen()],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -29,6 +30,11 @@ class _RootScreenState extends State<RootScreen> {
           NavigationDestination(
             icon: Icon(Icons.checklist_rounded),
             label: 'Công việc',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.timer_outlined),
+            selectedIcon: Icon(Icons.timer_rounded),
+            label: 'Tập trung',
           ),
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),

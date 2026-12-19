@@ -58,11 +58,12 @@ class LocalAssistantLlm {
     return reply(TaskAdvisor.promptFor(TaskAdvisor.rank(tasks)));
   }
 
-  /// Chỉ dẫn cho việc tóm tắt thông báo Gmail: chỉ dựa trên nội dung đã cho.
-  static const emailInstruction =
-      'Bạn tóm tắt thông báo email cho người dùng. Chỉ trả lời bằng tiếng Việt. '
+  /// Chỉ dẫn cho việc tóm tắt từng thông báo Gmail: một câu, chỉ dựa trên nội dung đã cho.
+  static const itemInstruction =
+      'Bạn tóm tắt một thông báo email cho người dùng. Chỉ trả lời bằng tiếng Việt, '
+      'đúng một câu. Không mở đầu bằng "Thông báo", không dùng gạch đầu dòng hay tiêu đề. '
       'Chỉ dựa trên nội dung được cung cấp, không bịa thêm. '
-      'Trả lời tối đa 4 gạch đầu dòng, ngắn gọn.';
+      'Giữ nguyên ngày, giờ và số tiền nếu có trong thông báo.';
 
   /// Chỉ dẫn cho hỏi đáp: chỉ trả lời dựa trên dữ liệu đã cho.
   static const assistantInstruction =
@@ -84,6 +85,7 @@ class LocalAssistantLlm {
     String prompt, {
     required String source,
     String? instruction,
+    bool requireSourceWords = false,
   }) async {
     final buffer = StringBuffer();
     await for (final token in reply(prompt, instruction: instruction)) {
@@ -91,6 +93,9 @@ class LocalAssistantLlm {
     }
     final text = buffer.toString().trim();
     if (text.isEmpty || !LlmGuard.isGrounded(text, source)) {
+      return null;
+    }
+    if (requireSourceWords && !LlmGuard.hasOnlySourceWords(text, source)) {
       return null;
     }
     return text;

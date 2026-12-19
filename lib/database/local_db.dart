@@ -211,6 +211,7 @@ class LocalDb {
     List<String> attachments = const [],
     String historyDescription = 'Tạo công việc',
     bool? useAlarm,
+    DateTime? endAt,
   }) async {
     final now = DateTime.now();
     final task = TaskModel(
@@ -218,6 +219,7 @@ class LocalDb {
       title: title.trim(),
       createdAt: now,
       dueDate: dueDate,
+      endAt: dueDate == null ? null : endAt,
       isCompleted: false,
       categoryId: categoryId,
       priorityLevel: priorityLevel,
@@ -242,6 +244,8 @@ class LocalDb {
     String? title,
     DateTime? dueDate,
     bool clearDueDate = false,
+    DateTime? endAt,
+    bool clearEndAt = false,
     bool? isCompleted,
     String? categoryId,
     int? priorityLevel,
@@ -267,6 +271,13 @@ class LocalDb {
     if (newDueDate != task.dueDate) {
       task.dueDate = newDueDate;
       changes.add(newDueDate == null ? 'bỏ hạn chót' : 'hạn chót');
+    }
+    final newEndAt = clearEndAt || newDueDate == null
+        ? null
+        : (endAt ?? task.endAt);
+    if (newEndAt != task.endAt) {
+      task.endAt = newEndAt;
+      changes.add('giờ kết thúc');
     }
     if (isCompleted != null && isCompleted != task.isCompleted) {
       task.isCompleted = isCompleted;

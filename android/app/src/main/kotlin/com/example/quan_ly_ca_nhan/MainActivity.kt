@@ -1,5 +1,6 @@
 package com.example.quan_ly_ca_nhan
 
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
@@ -15,9 +16,43 @@ class MainActivity : FlutterFragmentActivity() {
 	// Tuyến app được mở lên từ widget khi khởi động nguội; Flutter lấy một lần.
 	private var launchRoute: String? = null
 
+	// Kênh bật/tắt chế độ "Không làm phiền" cho chế độ tập trung.
+	private val focusChannelName = "com.example.quan_ly_ca_nhan/focus_mode"
+
 	override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
 		super.configureFlutterEngine(flutterEngine)
 		launchRoute = routeFrom(intent)
+
+		MethodChannel(flutterEngine.dartExecutor.binaryMessenger, focusChannelName)
+			.setMethodCallHandler { call, result ->
+				val manager = getSystemService(NotificationManager::class.java)
+				when (call.method) {
+					"hasPolicyAccess" -> result.success(manager.isNotificationPolicyAccessGranted)
+
+					"openPolicyAccessSettings" -> {
+						startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+						result.success(null)
+					}
+
+					"setDoNotDisturb" -> {
+						val enabled = call.argument<Boolean>("enabled") ?: false
+						if (!manager.isNotificationPolicyAccessGranted) {
+							result.error("NO_POLICY_ACCESS", "Chưa cấp quyền Không làm phiền", null)
+						} else {
+							// Chỉ cho phép thông báo ưu tiên; thông báo thường bị chặn.
+							val filter = if (enabled) {
+								NotificationManager.INTERRUPTION_FILTER_PRIORITY
+							} else {
+								NotificationManager.INTERRUPTION_FILTER_ALL
+							}
+							manager.setInterruptionFilter(filter)
+							result.success(true)
+						}
+					}
+
+					else -> result.notImplemented()
+				}
+			}
 
 		notificationChannel = MethodChannel(
 			flutterEngine.dartExecutor.binaryMessenger,

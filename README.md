@@ -72,6 +72,23 @@ flutter test
 CI (GitHub Actions, `.github/workflows/flutter.yml`) chay hai lenh tren moi
 push va pull request.
 
+## Tai va cai dat APK
+
+Ban APK da ky san cho Android nam o trang phat hanh tren GitHub:
+
+- Trang phat hanh: https://github.com/derlay2/QuanLiCaNhan/releases
+- Tai file `QuanLiCaNhan-<phien-ban>.apk` (vi du `QuanLiCaNhan-v1.0.0.apk`) o
+  muc Assets cua ban phat hanh moi nhat.
+
+Cai dat tren Android:
+
+1. Mo file APK vua tai. Neu may hoi, cho phep cai dat tu nguon nay (Cai dat >
+   Ung dung > Truy cap dac biet > Cai dat ung dung khong xac dinh).
+2. Chon Cai dat.
+
+Cap nhat len ban cu: APK duoc ky bang cung mot khoa phat hanh nen cai de len ban
+cu, du lieu tren may duoc giu nguyen.
+
 ## Phat hanh Android
 
 Tao khoa phat hanh (chi lam mot lan, giu an toan):
@@ -95,6 +112,23 @@ va Gradle in canh bao. Khong phat hanh ban nhu vay.
 ```bash
 flutter build appbundle --release
 ```
+
+### Phat hanh APK len GitHub Release
+
+Workflow `.github/workflows/release.yml` tu build APK da ky va tao GitHub Release
+khi day mot tag dang `v*`:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Workflow can 5 secret trong Settings > Secrets and variables > Actions:
+`ANDROID_KEYSTORE_BASE64` (noi dung file `.jks` ma hoa base64),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`, va
+`GOOGLE_SERVICES_JSON_BASE64` (noi dung `android/app/google-services.json` ma hoa
+base64). Giu file `.jks` va mat khau o noi an toan, mat chung thi khong cap nhat
+duoc ban cho nguoi da cai.
 
 ## Bao mat va quyen rieng tu
 

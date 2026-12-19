@@ -27,7 +27,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   String? _error;
   List<GmailNotification> _notifications = [];
   Set<String> _watched = {NotificationSource.gmail.packageName};
-  String _modelSummary = '';
+  List<String> _summaryLines = [];
+  int _summaryDone = 0;
+  int _summaryTotal = 0;
   bool _summarizing = false;
 
   bool get _isAndroid =>
@@ -99,34 +101,46 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
-  /// Tóm tắt 5 thông báo mới nhất bằng model trên máy. Model chỉ viết lại từ
-  /// tiêu đề và 2 câu đầu, nên danh sách bên dưới luôn là nguồn đối chiếu.
+  /// Tóm tắt từng thông báo (tối đa [EmailSummarizer.maxSummarized] cái mới nhất)
+  /// bằng model trên máy, mỗi thông báo một lần gọi và ra đúng một dòng. Nếu model
+  /// không viết được câu đáng tin cho thông báo nào, dòng đó giữ nguyên tiêu đề
+  /// và nội dung gốc, nên không thông báo nào biến mất khỏi bản tóm tắt.
   Future<void> _summarize() async {
+    final targets = EmailSummarizer.summarizeTargets(_digest.notifications);
     setState(() {
       _summarizing = true;
-      _modelSummary = '';
+      _summaryLines = [];
+      _summaryDone = 0;
+      _summaryTotal = targets.length;
     });
+    var modelUnavailable = false;
     try {
-      final prompt = EmailSummarizer.promptFor(_digest.notifications);
-      final checked = await LocalAssistantLlm.replyChecked(
-        prompt,
-        source: prompt,
-        instruction: LocalAssistantLlm.emailInstruction,
-      );
-      if (!mounted) {
-        return;
-      }
-      setState(
-        () => _modelSummary =
-            checked ?? 'Không đủ chắc chắn để tóm tắt. Danh sách bên dưới vẫn đúng.',
-      );
-    } catch (error, stackTrace) {
-      AppLog.error('email_summary_panel', error, stackTrace);
-      if (mounted) {
-        setState(
-          () => _modelSummary =
-              'Trợ lý trên máy không chạy được. Danh sách bên dưới vẫn đúng.',
-        );
+      for (final item in targets) {
+        final source = EmailSummarizer.lineFor(item);
+        String? sentence;
+        if (!modelUnavailable) {
+          try {
+            sentence = await LocalAssistantLlm.replyChecked(
+              EmailSummarizer.promptForOne(item),
+              source: source,
+              instruction: LocalAssistantLlm.itemInstruction,
+              requireSourceWords: true,
+            );
+          } catch (error, stackTrace) {
+            AppLog.error('email_summary_panel', error, stackTrace);
+            modelUnavailable = true;
+          }
+        }
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _summaryLines = [
+            ..._summaryLines,
+            sentence != null ? '• $sentence' : '• $source',
+          ];
+          _summaryDone++;
+        });
       }
     } finally {
       if (mounted) {
@@ -170,6 +184,32 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   }
 
   Future<void> _openAccessSettings() async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Đọc thông báo trên máy'),
+        content: const Text(
+          'Ứng dụng chỉ đọc tiêu đề và nội dung thông báo từ các ứng dụng '
+          'bạn chọn (mặc định là Gmail). Thông báo được lưu trên thiết bị, '
+          'tối đa 500 mục và tự xóa sau 30 ngày.\n\n'
+          'Không có gì được gửi lên mạng hay bên ngoài. Tóm tắt do model '
+          'chạy trên máy tạo ra.\n\n'
+          'Bạn có thể xóa dữ liệu đã lưu hoặc thu hồi quyền bất cứ lúc nào '
+          'trong Cài đặt thông báo của Android.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Tiếp tục'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return;
     try {
       await GmailNotificationService.openNotificationAccessSettings();
     } catch (error) {
@@ -295,7 +335,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
                 _hint('Chưa có thông báo trong 7 ngày. Chọn ứng dụng ở trên.')
               else ...[
                 _actions(),
-                if (_summarizing || _modelSummary.isNotEmpty) _summaryBox(),
+                if (_summarizing || _summaryLines.isNotEmpty) _summaryBox(),
                 const SizedBox(height: 2),
                 for (final item in shown) _row(item),
                 if (hidden > 0)
@@ -417,7 +457,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             onPressed: _summarizing ? null : _summarize,
             icon: const Icon(Icons.auto_awesome_outlined, size: 18),
             label: Text(
-              _summarizing ? 'Đang tóm tắt...' : 'Tóm tắt 5 mới nhất',
+              _summarizing
+                  ? 'Đang tóm tắt $_summaryDone/$_summaryTotal...'
+                  : 'Tóm tắt tất cả',
             ),
           ),
         ),
@@ -443,13 +485,16 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _summarizing && _modelSummary.isEmpty
-                ? 'Đang đọc thông báo...'
-                : _modelSummary,
-            style: const TextStyle(height: 1.4, fontSize: 13),
-          ),
-          if (!_summarizing && _modelSummary.isNotEmpty) ...[
+          for (final line in _summaryLines) ...[
+            Text(line, style: const TextStyle(height: 1.4, fontSize: 13)),
+            const SizedBox(height: 6),
+          ],
+          if (_summarizing && _summaryLines.isEmpty)
+            const Text(
+              'Đang đọc thông báo...',
+              style: TextStyle(height: 1.4, fontSize: 13),
+            ),
+          if (!_summarizing && _summaryLines.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
               'Trợ lý trên máy, có thể sai. Đối chiếu với danh sách bên dưới.',

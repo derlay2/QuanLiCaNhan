@@ -8,6 +8,7 @@ enum SuggestionType {
   recurringTask,
   reminderLead,
   lateCategory,
+  timeConflict,
 }
 
 /// Hành động được thực hiện khi người dùng bấm "Áp dụng".

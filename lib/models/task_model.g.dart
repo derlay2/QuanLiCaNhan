@@ -43,13 +43,14 @@ class TaskModelAdapter extends TypeAdapter<TaskModel> {
           : (fields[17] as List?)?.cast<String>(),
       useAlarm: fields[15] as bool?,
       updatedAt: fields[16] as DateTime?,
+      endAt: fields[18] as DateTime?,
     );
   }
 
   @override
   void write(BinaryWriter writer, TaskModel obj) {
     writer
-      ..writeByte(18)
+      ..writeByte(19)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -85,7 +86,9 @@ class TaskModelAdapter extends TypeAdapter<TaskModel> {
       ..writeByte(16)
       ..write(obj.updatedAt)
       ..writeByte(17)
-      ..write(obj.attachmentStoragePaths);
+      ..write(obj.attachmentStoragePaths)
+      ..writeByte(18)
+      ..write(obj.endAt);
   }
 
   @override

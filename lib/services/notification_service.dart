@@ -134,6 +134,30 @@ class NotificationService {
   static Future<int> pendingCount() async =>
       (await _plugin.pendingNotificationRequests()).length;
 
+  static const _focusNotificationId = 999999010;
+  static const AndroidNotificationDetails _focusAndroidDetails =
+      AndroidNotificationDetails(
+        'focus_timer',
+        'Chế độ tập trung',
+        channelDescription: 'Báo khi hết giờ làm việc hoặc hết giờ nghỉ',
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+      );
+
+  /// Báo khi chế độ tập trung chuyển pha. Không đi qua lịch nhắc công việc.
+  static Future<void> showFocusPhaseEnded({
+    required bool workEnded,
+    required int restMinutes,
+  }) => _plugin.show(
+    _focusNotificationId,
+    workEnded ? 'Hết giờ làm việc' : 'Hết giờ nghỉ',
+    workEnded
+        ? 'Nghỉ $restMinutes phút nhé.'
+        : 'Bắt đầu phiên làm việc tiếp theo.',
+    const NotificationDetails(android: _focusAndroidDetails, iOS: _iosDetails),
+  );
+
   static const _testNotificationId = 999999001;
   static const _testScheduledNotificationId = 999999002;
   static Future<void> scheduleTestAlarm(

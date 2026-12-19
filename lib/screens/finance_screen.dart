@@ -6,6 +6,7 @@ import '../ai/habit_engine.dart';
 import '../database/expense_db.dart';
 import '../models/expense_model.dart';
 import '../services/settings_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/expense_options.dart';
 import '../widgets/hold_to_talk_button.dart';
 import '../widgets/suggestion_panel.dart';
@@ -147,6 +148,28 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  /// Hỏi xác nhận trước khi xóa khoản chi bằng cách vuốt.
+  Future<bool> _confirmDelete(ExpenseModel expense) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Xóa khoản chi?'),
+        content: Text('Xóa khoản ${formatMoney(expense.amount)} này?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _delete(ExpenseModel expense) async {
     final deleted = expense.copy();
     // Gỡ khỏi danh sách ngay để Dismissible đã vuốt không còn trong cây widget.
@@ -178,9 +201,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F7F8),
+      backgroundColor: AppTheme.pageBackground(context),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF5F7F8),
+        backgroundColor: AppTheme.pageBackground(context),
         titleSpacing: 20,
         title: const Text(
           'Chi tiêu',
@@ -199,8 +222,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
         // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
         heroTag: 'finance_fab',
         onPressed: () => _openEditor(),
-        backgroundColor: const Color(0xFF176B87),
-        foregroundColor: Colors.white,
+        backgroundColor: AppTheme.accent(context),
+        foregroundColor: AppTheme.onAccent(context),
         icon: const Icon(Icons.add_rounded),
         label: const Text('Thêm khoản'),
       ),
@@ -271,17 +294,22 @@ class _FinanceScreenState extends State<FinanceScreen> {
     return Card(
       margin: EdgeInsets.zero,
       elevation: 0,
-      color: const Color(0xFF176B87),
+      color: AppTheme.accent(context),
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Đã chi', style: TextStyle(color: Colors.white70)),
+            Text(
+              'Đã chi',
+              style: TextStyle(
+                color: AppTheme.onAccent(context).withValues(alpha: 0.75),
+              ),
+            ),
             Text(
               formatMoney(expense),
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: AppTheme.onAccent(context),
                 fontSize: 30,
                 fontWeight: FontWeight.w800,
               ),
@@ -311,7 +339,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
                   value: ratio.clamp(0, 1).toDouble(),
                   minHeight: 8,
                   color: budgetColor,
-                  backgroundColor: Colors.white24,
+                  backgroundColor: AppTheme.onAccent(
+                    context,
+                  ).withValues(alpha: 0.24),
                 ),
               ),
               const SizedBox(height: 6),
@@ -323,14 +353,17 @@ class _FinanceScreenState extends State<FinanceScreen> {
                             '(ngân sách ${formatMoneyShort(budget)})'
                       : 'Còn ${formatMoney(budget - expense)} trong ngân sách '
                             '${formatMoneyShort(budget)}',
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  style: TextStyle(
+                    color: AppTheme.onAccent(context),
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ] else
               TextButton.icon(
                 onPressed: _editBudget,
                 style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppTheme.onAccent(context),
                   padding: EdgeInsets.zero,
                 ),
                 icon: const Icon(Icons.savings_outlined, size: 18),
@@ -368,7 +401,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       decoration: InputDecoration(
         hintText: 'Cà phê 35k, lương 15tr...',
         filled: true,
-        fillColor: Colors.white,
+        fillColor: AppTheme.inputFill(context),
         prefixIcon: const Icon(Icons.bolt_rounded),
         suffixIcon: IconButton(
           tooltip: 'Ghi',
@@ -437,12 +470,12 @@ class _FinanceScreenState extends State<FinanceScreen> {
               Icon(
                 Icons.account_balance_wallet_outlined,
                 size: 48,
-                color: Colors.grey.shade400,
+                color: AppTheme.faintText(context),
               ),
               const SizedBox(height: 8),
               Text(
                 'Chưa có khoản thu chi nào trong tháng này',
-                style: TextStyle(color: Colors.grey.shade600),
+                style: TextStyle(color: AppTheme.mutedText(context)),
               ),
             ],
           ),
@@ -484,6 +517,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                       color: Colors.white,
                     ),
                   ),
+                  confirmDismiss: (_) => _confirmDelete(expense),
                   onDismissed: (_) => _delete(expense),
                   child: _ExpenseTile(
                     expense: expense,
@@ -509,11 +543,16 @@ class _SummaryValue extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: Colors.white70)),
+        Text(
+          label,
+          style: TextStyle(
+            color: AppTheme.onAccent(context).withValues(alpha: 0.75),
+          ),
+        ),
         Text(
           value,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: AppTheme.onAccent(context),
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -604,7 +643,7 @@ class _DayHeader extends StatelessWidget {
               label,
               style: TextStyle(
                 fontWeight: FontWeight.w700,
-                color: Colors.grey.shade700,
+                color: AppTheme.mutedText(context),
               ),
             ),
           ),
@@ -614,7 +653,7 @@ class _DayHeader extends StatelessWidget {
               fontWeight: FontWeight.w700,
               color: total >= 0
                   ? const Color(0xFF25855A)
-                  : Colors.grey.shade700,
+                  : AppTheme.mutedText(context),
             ),
           ),
         ],
@@ -649,7 +688,7 @@ class _ExpenseTile extends StatelessWidget {
           fontWeight: FontWeight.w700,
           color: expense.isIncome
               ? const Color(0xFF25855A)
-              : const Color(0xFF172B35),
+              : AppTheme.ink(context),
         ),
       ),
     );

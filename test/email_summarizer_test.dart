@@ -27,6 +27,68 @@ void main() {
     expect(picked.last.id, '2');
   });
 
+  test(
+    'tom tat tung thong bao: lay toi da 10 cai moi nhat, moi nhat dung truoc',
+    () {
+      final items = [
+        for (var i = 0; i < 12; i++)
+          _n('$i', base.add(Duration(hours: i)), 'Thư $i', 'Nội dung.'),
+      ];
+      final targets = EmailSummarizer.summarizeTargets(items);
+
+      expect(targets.length, EmailSummarizer.maxSummarized);
+      expect(targets.first.id, '11');
+      expect(targets.last.id, '2');
+    },
+  );
+
+  test('prompt cho tung thong bao chua dung dung mot thong bao', () {
+    final item = _n('a', base, 'Hóa đơn điện', 'Số tiền 450.000 đ, hạn 25/12.');
+    final prompt = EmailSummarizer.promptForOne(item);
+
+    expect(prompt, contains(EmailSummarizer.lineFor(item)));
+    expect(prompt, contains('450.000'));
+    expect(prompt, contains('25/12'));
+  });
+
+  test('chia thanh nhieu prompt, moi prompt khong vuot ngan sach ky tu', () {
+    final items = [
+      for (var i = 0; i < 30; i++)
+        _n(
+          '$i',
+          base.add(Duration(hours: i)),
+          'Thư số $i',
+          'Nội dung rất dài không có dấu chấm ' * 8,
+        ),
+    ];
+    final prompts = EmailSummarizer.batchPrompts(items);
+
+    expect(prompts.length, greaterThan(1));
+    for (final prompt in prompts) {
+      final lines = prompt.split('\n').where((line) => line.startsWith('- '));
+      final size = lines.fold<int>(0, (sum, line) => sum + line.length + 1);
+      expect(size, lessThanOrEqualTo(EmailSummarizer.batchChars));
+    }
+    final all = prompts.join('\n');
+    expect(all, contains('- Thư số 29'));
+    expect(all, contains('- Thư số 0:'));
+  });
+
+  test('bo qua phan thu sau maxBatchedItems va cat tieu de qua dai', () {
+    final items = [
+      for (var i = 0; i < EmailSummarizer.maxBatchedItems + 5; i++)
+        _n('$i', base.add(Duration(minutes: i)), 'T$i', 'x.'),
+    ];
+    final joined = EmailSummarizer.batchPrompts(items).join('\n');
+    final count = RegExp(r'^- T', multiLine: true).allMatches(joined).length;
+    expect(count, EmailSummarizer.maxBatchedItems);
+
+    final long = _n('L', base, 'A' * 400, 'Nội dung.');
+    final prompt = EmailSummarizer.batchPrompts([long]).single;
+    expect(prompt.contains('A' * 161), isFalse);
+    expect(prompt.contains('A' * 160), isTrue);
+  });
+
   test('chi lay 2 cau dau cua noi dung', () {
     final line = EmailSummarizer.promptFor([
       _n(
