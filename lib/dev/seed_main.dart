@@ -2,10 +2,12 @@
 //   flutter run -t lib/dev/seed_main.dart -d emulator-5554
 // Thêm dữ liệu mẫu (công việc + chi tiêu) một lần duy nhất, rồi mở app như bình thường.
 // Không được import file này từ code sản phẩm.
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/widgets.dart';
 
 import '../database/expense_db.dart';
 import '../database/local_db.dart';
+import '../firebase_options.dart';
 import '../main.dart' as app;
 import '../services/alarm_service.dart';
 import '../services/auth_service.dart';
@@ -14,10 +16,20 @@ import '../services/settings_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } on FirebaseException catch (e) {
+    if (e.code != 'duplicate-app') {
+      rethrow;
+    }
+  }
   await AuthService.initialize();
   await NotificationService.init();
   await AlarmService.init();
   await LocalDb.init(userId: AuthService.currentUser?.uid);
+  await ExpenseDb.switchUser(AuthService.currentUser?.uid);
   await SettingsService.init();
   await _seedIfEmpty();
   runApp(const app.MyApp());

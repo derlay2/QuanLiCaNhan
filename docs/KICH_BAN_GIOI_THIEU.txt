@@ -1,0 +1,78 @@
+KỊCH BẢN GIỚI THIỆU APP QUẢN LÝ CÁ NHÂN
+========================================
+
+Thời lượng mục tiêu: 60–75 giây (bản đầy đủ), 30 giây (bản rút gọn).
+Dữ liệu quay: dùng việc và chi tiêu demo (tài khoản khách), không dùng dữ liệu thật.
+Không quay thông báo thật, email thật hay tên người thật.
+
+THỨ TỰ GIỚI THIỆU CHỨC NĂNG
+---------------------------
+1. Mở đầu: vấn đề quá tải việc, lịch và chi tiêu rải rác.
+2. Lịch tuần: xem và sắp xếp việc theo tuần, kéo thả để dời việc.
+3. Trợ lý AI: thêm, dời, hủy việc bằng câu tiếng Việt, luôn hỏi xác nhận.
+4. Hạn chót từ ảnh: chụp ảnh thông báo hoặc lịch, app tìm ngày giờ để thêm việc.
+5. Chi tiêu: ghi và xem chi tiêu cùng việc trong một app.
+6. Sức khỏe và thói quen: theo dõi chỉ số cơ thể và thói quen đơn giản.
+7. Tóm tắt thông báo: gom thông báo của các app bạn chọn (chỉ khi bật).
+8. Tiện ích màn hình chính: xem việc hôm nay không cần mở app.
+9. Đồng bộ và bảo mật: đăng nhập để đồng bộ, dữ liệu trên máy được mã hóa.
+10. Kết: lời kêu gọi tải về.
+
+KỊCH BẢN LỜI THOẠI (BẢN ĐẦY ĐỦ)
+--------------------------------
+
+[0:00–0:06] MỞ ĐẦU
+Hình: màn hình chính có vài việc, một việc quá hạn.
+Lời: "Việc, lịch và tiền bạc của bạn có đang nằm rải rác khắp nơi không? Quản lý cá nhân gom tất cả vào một app."
+
+[0:06–0:14] LỊCH TUẦN
+Hình: mở lịch tuần, kéo một việc từ ngày này sang ngày khác.
+Lời: "Xem cả tuần trên một màn hình. Muốn dời việc, bạn chỉ cần kéo thả."
+
+[0:14–0:26] TRỢ LÝ AI
+Hình: mở trợ lý, gõ "nhắc tôi nộp báo cáo lúc 17h mai". App hiện câu xác nhận, bấm Xác nhận.
+Lời: "Trợ lý hiểu tiếng Việt. Bạn nói muốn làm gì, trợ lý hiện lại đúng việc sẽ thêm. Bạn xác nhận rồi mới lưu."
+Hình thêm (nếu có thời gian): gõ "dời họp nhóm sang 15h mai" và "hủy việc gọi mẹ".
+
+[0:26–0:34] HẠN CHÓT TỪ ẢNH
+Hình: chọn ảnh có ngày giờ, app hiện các hạn chót tìm được, bấm thêm vào việc.
+Lời: "Chụp một tấm ảnh thông báo hoặc lịch, app tìm ngày giờ và giúp bạn thêm việc."
+
+[0:34–0:42] CHI TIÊU
+Hình: màn hình chi tiêu với vài khoản demo, thêm một khoản mới.
+Lời: "Ghi chi tiêu ngay bên cạnh việc cần làm, không phải mở app khác."
+
+[0:42–0:50] SỨC KHỎE VÀ THÓI QUEN
+Hình: màn hình chỉ số cơ thể hoặc thói quen.
+Lời: "Theo dõi thói quen và chỉ số cơ thể đơn giản, để làm việc đều đặn hơn."
+
+[0:50–0:56] TÓM TẮT THÔNG BÁO
+Hình: màn hình tóm tắt thông báo với thông báo demo.
+Lời: "Bạn chọn app nào được phép, app gom thông báo lại. Không bật thì không đọc gì cả."
+
+[0:56–1:02] TIỆN ÍCH MÀN HÌNH CHÍNH
+Hình: đặt widget ra màn hình chính, hiện việc hôm nay.
+Lời: "Xem việc hôm nay ngay trên màn hình chính, không cần mở app."
+
+[1:02–1:08] ĐỒNG BỘ VÀ BẢO MẬT
+Hình: màn hình đăng nhập hoặc trạng thái đồng bộ.
+Lời: "Đăng nhập để đồng bộ giữa các máy. Dữ liệu trên máy được mã hóa."
+
+[1:08–1:14] KẾT
+Hình: logo app và lời kêu gọi.
+Lời: "Quản lý cá nhân, một app cho việc, lịch và chi tiêu. Tải về và thử ngay hôm nay."
+
+KỊCH BẢN RÚT GỌN (30 GIÂY)
+--------------------------
+[0:00–0:05] "Việc, lịch và chi tiêu đang rải rác? Quản lý cá nhân gom lại một chỗ."
+[0:05–0:15] Lịch tuần, kéo thả việc. Trợ lý: gõ một câu thêm việc, bấm xác nhận.
+[0:15–0:22] Chi tiêu và thói quen ngay trong app.
+[0:22–0:30] "Tải về và thử ngay hôm nay."
+
+LƯU Ý KHI NÓI
+-------------
+- Không hứa AI chính xác 100%. Nói "hiểu phần lớn câu lệnh tiếng Việt".
+- Chỉ nói AI chạy trên máy khi model đã được cài. Lần đầu cần tải khoảng 1 GB.
+- Phần tóm tắt thông báo chỉ hoạt động khi người dùng tự bật quyền và chọn app.
+- Không nói đồng bộ hoàn hảo nếu chưa kiểm tra trên nhiều máy.
+- Đọc thử, bấm giờ, chỉnh cho vừa thời lượng.

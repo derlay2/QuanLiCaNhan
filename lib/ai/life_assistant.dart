@@ -1,8 +1,10 @@
 import '../models/expense_model.dart';
 import '../utils/expense_options.dart';
 import '../utils/vietnamese_text.dart';
+import 'context_selector.dart';
 import 'health_coach.dart';
 import 'life_data.dart';
+import 'task_advisor.dart';
 import 'task_assistant.dart';
 
 export 'life_data.dart';
@@ -47,29 +49,94 @@ class LifeAssistant {
     return TaskAssistant.answerDirectly(question, data.tasks, now: data.now);
   }
 
-  /// Ngữ cảnh gửi cho model: công việc, chi tiêu tháng và kế hoạch sức khỏe.
-  static String contextFor(LifeData data) {
-    final parts = <String>[
-      'Công việc:\n${TaskAssistant.contextFor(data.tasks)}',
-    ];
-    final spent = _monthSpent(data);
+  /// Ngữ cảnh gửi cho model, chỉ gồm phần liên quan đến [question]:
+  /// việc khớp câu hỏi, chi tiêu khi hỏi về tiền, sức khỏe khi hỏi về tập luyện.
+  static String contextFor(LifeData data, String question) {
+    final parts = <String>[];
+
+    final tasks = ContextSelector.relevantTasks(
+      question,
+      data.tasks,
+      now: data.now,
+    );
     parts.add(
-      'Chi tiêu tháng này: ${formatMoney(spent)}'
-      '${data.monthlyBudget > 0 ? ' (ngân sách ${formatMoney(data.monthlyBudget)})' : ''}',
+      tasks.isEmpty
+          ? 'Công việc: không có việc nào đang chờ liên quan.'
+          : 'Công việc liên quan:\n${TaskAdvisor.describe(tasks)}',
     );
 
-    final profile = data.profile;
-    if (profile == null) {
-      parts.add('Sức khỏe: chưa có hồ sơ.');
-    } else {
-      final plan = HealthCoach.createPlan(profile);
-      parts.add('Sức khỏe: ${plan.title}. ${plan.summary}');
+    if (ContextSelector.wantsFinance(question)) {
+      parts.add(financeContext(data));
+    }
+
+    if (ContextSelector.wantsHealth(question)) {
+      parts.add(healthContext(data));
     }
     return parts.join('\n');
   }
 
+  /// Số liệu chi tiêu đã tính sẵn bằng code, để model không phải tự tính.
+  static String financeContext(LifeData data) {
+    final stats = LifeStats.compute(data);
+    final month = _inMonth(data.expenses, data.now);
+    final income = _sum(month.where((e) => e.isIncome));
+    final todaySpent = _sum(
+      month.where((e) => !e.isIncome && _sameDay(e.date, data.now)),
+    );
+    final lines = <String>[
+      'Chi tiêu tháng này: ${formatMoney(stats.monthSpent)}.',
+      'Chi tiêu tháng trước: ${formatMoney(stats.lastMonthSpent)}.',
+      'Thu nhập tháng này: ${formatMoney(income)}.',
+      'Chi hôm nay: ${formatMoney(todaySpent)}.',
+    ];
+    if (data.monthlyBudget > 0) {
+      final remaining = data.monthlyBudget - stats.monthSpent;
+      lines.add(
+        'Ngân sách tháng: ${formatMoney(data.monthlyBudget)}, '
+        '${remaining >= 0 ? 'còn lại ${formatMoney(remaining)}' : 'vượt ${formatMoney(-remaining)}'}.',
+      );
+    } else {
+      lines.add('Chưa đặt ngân sách tháng.');
+    }
+    final top = _topCategories(month, count: 3);
+    if (top.isNotEmpty) {
+      lines.add(
+        'Chi nhiều nhất: ${top.map((c) => '${c.label} ${formatMoney(c.amount)}').join(', ')}.',
+      );
+    }
+    return lines.join('\n');
+  }
+
+  /// Số liệu sức khỏe đã tính sẵn: BMI, số buổi tập tuần này và lịch hôm nay.
+  static String healthContext(LifeData data) {
+    final profile = data.profile;
+    if (profile == null) {
+      return 'Sức khỏe: chưa có hồ sơ.';
+    }
+    final plan = HealthCoach.createPlan(profile);
+    final stats = LifeStats.compute(data);
+    final lines = <String>['Sức khỏe: ${plan.title}. ${plan.summary}'];
+    if (stats.bmiLabel != null) {
+      lines.add(
+        'BMI tham khảo: ${profile.bmi.toStringAsFixed(1)} (${stats.bmiLabel}).',
+      );
+    } else {
+      lines.add('BMI không áp dụng cho người dưới 18 tuổi.');
+    }
+    lines.add(
+      'Buổi tập tuần này: ${stats.workoutsThisWeek}/${stats.workoutsPlanned}.',
+    );
+    final today = plan.days[data.now.weekday - 1];
+    lines.add(
+      today.isRest
+          ? 'Hôm nay: ngày nghỉ theo lịch tập.'
+          : 'Hôm nay: ${today.activity} (${profile.sessionMinutes} phút).',
+    );
+    return lines.join('\n');
+  }
+
   static String promptFor(String question, LifeData data) {
-    return 'Dữ liệu của người dùng:\n${contextFor(data)}\n\n'
+    return 'Dữ liệu của người dùng:\n${contextFor(data, question)}\n\n'
         'Câu hỏi: $question\n'
         'Chỉ trả lời dựa trên dữ liệu trên. Nếu dữ liệu không có thông tin đó, '
         'hãy nói rõ là không có.';
@@ -129,8 +196,22 @@ class LifeAssistant {
     return buffer.toString();
   }
 
-  static int _monthSpent(LifeData data) =>
-      _sum(_inMonth(data.expenses, data.now).where((e) => !e.isIncome));
+  static List<({String label, int amount})> _topCategories(
+    List<ExpenseModel> items, {
+    required int count,
+  }) {
+    final totals = <String, int>{};
+    for (final expense in items.where((e) => !e.isIncome)) {
+      totals[expense.categoryId] =
+          (totals[expense.categoryId] ?? 0) + expense.amount;
+    }
+    final sorted = totals.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return [
+      for (final entry in sorted.take(count))
+        (label: expenseCategoryFor(entry.key).label, amount: entry.value),
+    ];
+  }
 
   static List<ExpenseModel> _inMonth(List<ExpenseModel> items, DateTime now) =>
       items

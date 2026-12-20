@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../ai/life_assistant.dart';
 import '../ai/llm_guard.dart';
@@ -38,14 +41,41 @@ class LocalAssistantLlm {
   /// Phần trăm tải model (null khi không tải). Giao diện đọc giá trị này để hiện tiến độ.
   static final ValueNotifier<int?> downloadProgress = ValueNotifier<int?>(null);
 
+  /// Tên file model tự huấn luyện, đặt trong thư mục ngoài của app trên Android:
+  /// `adb push model-q4_k_m.gguf <thư mục>/qwen-assistant.gguf`.
+  static const localFileName = 'qwen-assistant.gguf';
+
+  /// Đường dẫn file model nội bộ nếu đã đặt sẵn trên máy, ngược lại `null`.
+  static Future<String?> _localModelPath() async {
+    if (defaultTargetPlatform != TargetPlatform.android) {
+      return null;
+    }
+    try {
+      final dir = await getExternalStorageDirectory();
+      if (dir == null) {
+        return null;
+      }
+      final file = File('${dir.path}/$localFileName');
+      return await file.exists() ? file.path : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> _ensureInstalled() async {
     await _initialize();
+    final localPath = await _localModelPath();
     // Gọi install để đặt model này làm active; model đã có sẵn thì không tải lại.
+    // Ưu tiên file tự huấn luyện trên máy; nếu không có thì tải model gốc từ mạng.
     try {
-      await FlutterEdgeAi.installModel(
+      final builder = FlutterEdgeAi.installModel(
         modelType: ModelType.general,
         fileType: ModelFileType.gguf,
-      ).fromNetwork(modelUrl).withProgress((percent) {
+      );
+      final source = localPath != null
+          ? builder.fromFile(localPath)
+          : builder.fromNetwork(modelUrl);
+      await source.withProgress((percent) {
         downloadProgress.value = percent;
       }).install();
     } finally {
@@ -99,6 +129,15 @@ class LocalAssistantLlm {
       return null;
     }
     return text;
+  }
+
+  /// Gom toàn bộ đầu ra của model rồi trả về một lần, để kiểm tra trước khi hiển thị.
+  static Future<String> replyAll(String prompt, {String? instruction}) async {
+    final buffer = StringBuffer();
+    await for (final token in reply(prompt, instruction: instruction)) {
+      buffer.write(token);
+    }
+    return buffer.toString();
   }
 
   /// Trả lời [prompt] theo từng token. Mỗi lần gọi nạp model, nên gọi ít lần.

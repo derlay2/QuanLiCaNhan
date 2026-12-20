@@ -251,12 +251,14 @@ class RoutineEngine {
       for (var j = i + 1; j < open.length; j++) {
         final a = open[i];
         final b = open[j];
+        // Sắp theo giờ bắt đầu: các việc sau b chỉ bắt đầu muộn hơn hoặc ở ngày sau,
+        // nên khi b sang ngày khác hoặc bắt đầu sau khi a kết thúc thì dừng vòng trong.
         if (_dayOf(a.dueDate!) != _dayOf(b.dueDate!)) {
-          continue;
+          break;
         }
-        // Sắp theo giờ bắt đầu, nên b.start >= a.start. Trùng khi b bắt đầu trước khi a kết thúc.
+        // Trùng khi b bắt đầu trước khi a kết thúc.
         if (!b.dueDate!.isBefore(a.endAt!)) {
-          continue;
+          break;
         }
         final overlapStart = b.dueDate!;
         final overlapEnd = a.endAt!.isBefore(b.endAt!) ? a.endAt! : b.endAt!;

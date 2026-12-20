@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'vietnamese_text.dart';
+
 class ExpenseCategory {
   const ExpenseCategory({
     required this.id,
@@ -319,6 +321,8 @@ class ExpenseTextParser {
     }
 
     final lower = text.toLowerCase();
+    // So khớp từ khóa không phân biệt dấu: "Ca phe" và "cà phê" đều thuộc Ăn uống.
+    final folded = foldVietnamese(text);
     final isIncome = _incomeWords.hasMatch(lower);
     // Chọn danh mục có từ khóa khớp dài nhất, ví dụ "mua sách" thuộc Học tập
     // vì "sách" cụ thể hơn "mua". Nếu dài bằng nhau, lấy từ đứng sau.
@@ -328,10 +332,10 @@ class ExpenseTextParser {
     for (final category in categoriesFor(isIncome: isIncome)) {
       for (final keyword in category.keywords) {
         final match = RegExp(
-          '$_start${RegExp.escape(keyword)}$_end',
+          '$_start${RegExp.escape(foldVietnamese(keyword))}$_end',
           caseSensitive: false,
           unicode: true,
-        ).firstMatch(lower);
+        ).firstMatch(folded);
         if (match == null) {
           continue;
         }

@@ -139,10 +139,57 @@ void main() {
   test('ngu canh cho model co ca chi tieu va suc khoe', () {
     final context = LifeAssistant.contextFor(
       data(budget: 500000, health: profile),
+      'chi tiêu tháng này và tập luyện thế nào',
     );
 
     expect(context, contains('Chi tiêu tháng này: ${formatMoney(280000)}'));
-    expect(context, contains('ngân sách ${formatMoney(500000)}'));
+    expect(context, contains('Ngân sách tháng: ${formatMoney(500000)}'));
     expect(context, contains('Sức khỏe:'));
+  });
+
+  test('ngu canh chi tieu co so thang truoc, thu nhap, con lai va top 3', () {
+    final context = LifeAssistant.financeContext(
+      data(budget: 500000),
+    );
+
+    expect(context, contains('Chi tiêu tháng này: ${formatMoney(280000)}.'));
+    expect(context, contains('Chi tiêu tháng trước: ${formatMoney(999000)}.'));
+    expect(context, contains('Thu nhập tháng này: ${formatMoney(10000000)}.'));
+    expect(context, contains('Chi hôm nay: ${formatMoney(50000)}.'));
+    expect(
+      context,
+      contains('Ngân sách tháng: ${formatMoney(500000)}, còn lại ${formatMoney(220000)}.'),
+    );
+    expect(
+      context,
+      contains(
+        'Chi nhiều nhất: ${expenseCategoryFor('shopping').label} ${formatMoney(200000)}, '
+        '${expenseCategoryFor('food').label} ${formatMoney(50000)}, '
+        '${expenseCategoryFor('transport').label} ${formatMoney(30000)}.',
+      ),
+    );
+  });
+
+  test('ngu canh chi tieu bao vuot ngan sach va khi chua dat ngan sach', () {
+    final over = LifeAssistant.financeContext(data(budget: 100000));
+    expect(over, contains('vượt ${formatMoney(180000)}.'));
+
+    final none = LifeAssistant.financeContext(data());
+    expect(none, contains('Chưa đặt ngân sách tháng.'));
+  });
+
+  test('ngu canh suc khoe co BMI, so buoi tap va lich hom nay', () {
+    final context = LifeAssistant.healthContext(data(health: profile));
+
+    expect(context, contains('BMI tham khảo: ${profile.bmi.toStringAsFixed(1)} ('));
+    expect(context, contains('Buổi tập tuần này: 0/'));
+    expect(context, contains('Hôm nay:'));
+  });
+
+  test('ngu canh suc khoe khi chua co ho so', () {
+    expect(
+      LifeAssistant.healthContext(data()),
+      'Sức khỏe: chưa có hồ sơ.',
+    );
   });
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ai/day_planner.dart';
 import '../database/expense_db.dart';
 import '../theme/app_theme.dart';
 import '../database/local_db.dart';
@@ -17,8 +18,10 @@ import '../widgets/deadline_import_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
 import '../services/focus_timer_controller.dart';
 import '../widgets/daily_progress_card.dart';
+import '../services/habit_repository.dart';
 import '../widgets/habit_tracker_card.dart';
 import '../widgets/home/home_widgets.dart';
+import '../widgets/home/week_calendar.dart';
 import '../widgets/task_card.dart';
 import 'add_task_screen.dart';
 import 'health_plan_screen.dart';
@@ -42,10 +45,16 @@ class _HomeScreenState extends State<HomeScreen> {
   int _selectedFilter = 0;
   DateTime _focusedMonth = DateTime(DateTime.now().year, DateTime.now().month);
   DateTime _selectedCalendarDate = DateUtils.dateOnly(DateTime.now());
+
+  /// `true` để xem lịch theo tuần thay vì lịch tháng.
+  bool _calendarWeekMode = false;
   final _searchController = TextEditingController();
   final _tts = VietnameseTts();
   _DeadlineFilter _deadlineFilter = _DeadlineFilter.all;
   _TaskSort _taskSort = _TaskSort.deadline;
+
+  /// Số phút rảnh đang chọn để lọc việc nhỏ. `null` nghĩa là không lọc.
+  int? _freeMinutes;
 
   List<TaskModel> get _visibleTasks {
     final searchText = _searchController.text.trim().toLowerCase();
@@ -74,7 +83,12 @@ class _HomeScreenState extends State<HomeScreen> {
         _DeadlineFilter.overdue => isOverdue,
         _DeadlineFilter.noDeadline => task.dueDate == null,
       };
-      return matchesSearch && matchesStatus && matchesDeadline;
+      final matchesFreeTime =
+          _freeMinutes == null || DayPlanner.fitsFreeTime(task, _freeMinutes!);
+      return matchesSearch &&
+          matchesStatus &&
+          matchesDeadline &&
+          matchesFreeTime;
     }).toList();
 
     visibleTasks.sort((first, second) {
@@ -125,6 +139,41 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Chuỗi ngày liên tiếp dài nhất trong các thói quen, tính đến hôm nay.
+  int _bestHabitStreak() {
+    final today = DateTime.now();
+    var best = 0;
+    for (final habit in HabitRepository.habits.value) {
+      final streak = habit.streakOn(today);
+      if (streak > best) best = streak;
+    }
+    return best;
+  }
+
+  void _showHabitDetails() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: const HabitTrackerCard(),
+        ),
+      ),
+    );
+  }
+
+  /// Đổi giữa lịch tháng và tuần; bỏ qua nếu chế độ không đổi (gọi liên tục khi rê chuột).
+  void _setCalendarWeekMode(bool week) {
+    if (week == _calendarWeekMode) return;
+    setState(() => _calendarWeekMode = week);
+  }
+
+  void _changeWeek(int weeks) {
+    _selectCalendarDate(_selectedCalendarDate.add(Duration(days: 7 * weeks)));
+  }
+
   void _selectCalendarDate(DateTime date) {
     setState(() {
       _selectedCalendarDate = date;
@@ -166,6 +215,8 @@ class _HomeScreenState extends State<HomeScreen> {
     // Tắt "Không làm phiền" nếu lần trước app bị đóng khi đang tập trung.
     unawaited(FocusTimerController.instance.restoreDndIfStale());
     _reloadTasks();
+    // Chip lửa trên trang chính cần dữ liệu thói quen, nên nạp sẵn ở đây.
+    HabitRepository.init();
     // Nút trên widget có thể mở app: xử lý khi app đang chạy và khi mới khởi động.
     HomeWidgetService.pendingRoute.addListener(_handleWidgetRoute);
     HomeWidgetService.takeLaunchRoute().then((route) {
@@ -308,14 +359,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Tạo bản sao của [task] vào [day], giữ giờ hạn chót gốc (mặc định 09:00).
   /// Công việc gốc không đổi. Bản sao không chép việc con và tệp đính kèm.
-  Future<void> _copyTaskToDay(TaskModel task, DateTime day) async {
+  /// Sao chép [task] sang [day]. Nếu có [hour] thì dùng giờ đó (phút = 0),
+  /// không thì giữ giờ gốc của công việc.
+  Future<void> _copyTaskToDay(TaskModel task, DateTime day, {int? hour}) async {
     final source = task.dueDate;
     final dueDate = DateTime(
       day.year,
       day.month,
       day.day,
-      source?.hour ?? 9,
-      source?.minute ?? 0,
+      hour ?? source?.hour ?? 9,
+      hour != null ? 0 : (source?.minute ?? 0),
     );
     final copy = await LocalDb.createTask(
       title: task.title,
@@ -342,6 +395,66 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       );
+  }
+
+  /// Đổi giờ của chính công việc (kéo thẻ trên lịch tuần), không tạo bản sao.
+  Future<void> _changeTaskTime(TaskModel task, DateTime newDueDate) async {
+    await LocalDb.updateTask(id: task.id, dueDate: newDueDate);
+    await _reloadTasks();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            '“${task.title}” đổi thành '
+            '${newDueDate.day.toString().padLeft(2, '0')}/'
+            '${newDueDate.month.toString().padLeft(2, '0')} '
+            '${newDueDate.hour.toString().padLeft(2, '0')}:'
+            '${newDueDate.minute.toString().padLeft(2, '0')}',
+          ),
+        ),
+      );
+  }
+
+  /// Sau khi thả công việc vào một ngày/giờ trên lịch: hỏi người dùng muốn
+  /// dời chính công việc đó hay sao chép sang vị trí này. Hộp thoại làm mờ nền app.
+  Future<void> _chooseMoveOrCopy(TaskModel task, DateTime day, int hour) async {
+    final minute = task.dueDate?.minute ?? 0;
+    final when = DateTime(day.year, day.month, day.day, hour, minute);
+    final whenLabel =
+        '${when.day.toString().padLeft(2, '0')}/'
+        '${when.month.toString().padLeft(2, '0')} '
+        '${when.hour.toString().padLeft(2, '0')}:'
+        '${when.minute.toString().padLeft(2, '0')}';
+
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text('“${task.title}”'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, 'move'),
+            child: Text('Dời sang $whenLabel'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, 'copy'),
+            child: Text('Sao chép sang $whenLabel'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || choice == null) {
+      return;
+    }
+    if (choice == 'move') {
+      await _changeTaskTime(task, when);
+    } else {
+      await _copyTaskToDay(task, day, hour: hour);
+    }
   }
 
   Future<void> _deleteTask(TaskModel task) async {
@@ -395,7 +508,9 @@ class _HomeScreenState extends State<HomeScreen> {
   static const _statusLabels = ['Tất cả', 'Đang làm', 'Hoàn thành'];
 
   bool get _hasExtraFilter =>
-      _deadlineFilter != _DeadlineFilter.all || _taskSort != _TaskSort.deadline;
+      _deadlineFilter != _DeadlineFilter.all ||
+      _taskSort != _TaskSort.deadline ||
+      _freeMinutes != null;
 
   /// Một hàng duy nhất: lọc theo trạng thái, và nút mở bộ lọc chi tiết.
   Widget _buildTaskToolbar() {
@@ -563,6 +678,42 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Tôi đang có bao nhiêu phút rảnh?',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      chip<int?>(
+                        'Không lọc',
+                        null,
+                        _freeMinutes,
+                        (v) => _freeMinutes = v,
+                      ),
+                      chip<int?>(
+                        '10 phút',
+                        10,
+                        _freeMinutes,
+                        (v) => _freeMinutes = v,
+                      ),
+                      chip<int?>(
+                        '15 phút',
+                        15,
+                        _freeMinutes,
+                        (v) => _freeMinutes = v,
+                      ),
+                      chip<int?>(
+                        '30 phút',
+                        30,
+                        _freeMinutes,
+                        (v) => _freeMinutes = v,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -652,8 +803,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 child: LongPressDraggable<TaskModel>(
                                   data: task,
                                   // Đóng thanh bên để thả thẻ lên lịch phía sau.
-                                  onDragStarted: () =>
-                                      setState(() => _taskPanelOpen = false),
+                                  onDragStarted: _onTaskDragStarted,
                                   onDragEnd: (_) => _dragHoverDay.value = null,
                                   dragAnchorStrategy:
                                       (draggable, context, position) =>
@@ -697,6 +847,30 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool _taskPanelOpen = false;
 
+  /// Gắn vào mục "Lịch tháng" để cuộn tới khi bắt đầu kéo công việc.
+  final GlobalKey _calendarSectionKey = GlobalKey();
+
+  /// Tăng mỗi lần kéo công việc để mở rộng mục lịch.
+  int _calendarExpandToken = 0;
+
+  void _onTaskDragStarted() {
+    setState(() {
+      _taskPanelOpen = false;
+      _calendarExpandToken++;
+    });
+    // Chờ khung hình hiện tại dựng xong (mục lịch đã mở) rồi mới cuộn.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _calendarSectionKey.currentContext;
+      if (context == null || !context.mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOut,
+        alignment: 0.05,
+      );
+    });
+  }
+
   /// Ngày đang được rê tới khi kéo công việc, dùng để hiện gợi ý trên bản xem trước.
   final ValueNotifier<DateTime?> _dragHoverDay = ValueNotifier<DateTime?>(null);
 
@@ -735,6 +909,31 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
           actions: [
+            SizedBox(
+              width: 150,
+              height: 38,
+              child: TextField(
+                controller: _searchController,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Tìm việc',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 0,
+                  ),
+                  filled: true,
+                  fillColor: AppTheme.inputFill(context),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
             ValueListenableBuilder<SyncStatus>(
               valueListenable: SyncService.status,
               builder: (context, status, _) {
@@ -858,17 +1057,22 @@ class _HomeScreenState extends State<HomeScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
                 children: [
-                  _SummaryLine(
-                    pending: pendingCount,
-                    completed: completedCount,
-                    overdue: _tasks
-                        .where(
-                          (task) =>
-                              !task.isCompleted &&
-                              task.dueDate != null &&
-                              task.dueDate!.isBefore(DateTime.now()),
-                        )
-                        .length,
+                  ValueListenableBuilder<List<Habit>>(
+                    valueListenable: HabitRepository.habits,
+                    builder: (context, _, _) => _SummaryLine(
+                      pending: pendingCount,
+                      completed: completedCount,
+                      overdue: _tasks
+                          .where(
+                            (task) =>
+                                !task.isCompleted &&
+                                task.dueDate != null &&
+                                task.dueDate!.isBefore(DateTime.now()),
+                          )
+                          .length,
+                      streak: _bestHabitStreak(),
+                      onStreakTap: _showHabitDetails,
+                    ),
                   ),
                   const SizedBox(height: 14),
                   DailyProgressCard(
@@ -878,61 +1082,68 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 14),
                   HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),
                   const SizedBox(height: 20),
-                  TextField(
-                    controller: _searchController,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: 'Tìm theo tên công việc',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _searchController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Xóa tìm kiếm',
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() {});
-                              },
-                              icon: const Icon(Icons.close_rounded),
+                  KeyedSubtree(
+                    key: _calendarSectionKey,
+                    child: ExpansionTile(
+                      // Đổi key để buộc mở rộng khi bắt đầu kéo công việc.
+                      key: ValueKey('calendar-$_calendarExpandToken'),
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      initiallyExpanded: _calendarExpandToken > 0,
+                      shape: const Border(),
+                      collapsedShape: const Border(),
+                      title: const Text(
+                        'Lịch tháng',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      children: [
+                        const SizedBox(height: 8),
+                        CalendarViewToggle(
+                          weekMode: _calendarWeekMode,
+                          onChanged: _setCalendarWeekMode,
+                        ),
+                        const SizedBox(height: 10),
+                        if (_calendarWeekMode)
+                          WeekCalendar(
+                            weekStart: WeekCalendar.mondayOf(
+                              _selectedCalendarDate,
                             ),
-                      filled: true,
-                      fillColor: AppTheme.inputFill(context),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
+                            selectedDate: _selectedCalendarDate,
+                            tasks: _tasks,
+                            onPreviousWeek: () => _changeWeek(-1),
+                            onNextWeek: () => _changeWeek(1),
+                            onDateSelected: _selectCalendarDate,
+                            onTaskDropped: _chooseMoveOrCopy,
+                            onTaskHover: (slot) => _dragHoverDay.value = slot,
+                            onTaskTimeChanged: _changeTaskTime,
+                            onTaskMoved: _chooseMoveOrCopy,
+                            onTaskCopied: (task, day, hour) =>
+                                _copyTaskToDay(task, day, hour: hour),
+                            onTaskDeleteRequested: _deleteTask,
+                            dropAnchor: _TaskDragFeedback.anchor,
+                          )
+                        else
+                          ReminderCalendar(
+                            focusedMonth: _focusedMonth,
+                            selectedDate: _selectedCalendarDate,
+                            tasks: _tasks,
+                            onPreviousMonth: () => _changeMonth(-1),
+                            onNextMonth: () => _changeMonth(1),
+                            onDateSelected: _selectCalendarDate,
+                            onTaskDropped: (task, day) => _chooseMoveOrCopy(
+                              task,
+                              day,
+                              task.dueDate?.hour ?? 9,
+                            ),
+                            onTaskHover: (day) => _dragHoverDay.value = day,
+                          ),
+                        const SizedBox(height: 14),
+                        SelectedDaySummary(
+                          date: _selectedCalendarDate,
+                          tasks: _selectedDayTasks,
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  const HabitTrackerCard(),
-                  const SizedBox(height: 12),
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: EdgeInsets.zero,
-                    initiallyExpanded: false,
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    title: const Text(
-                      'Lịch tháng',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    children: [
-                      const SizedBox(height: 8),
-                      ReminderCalendar(
-                        focusedMonth: _focusedMonth,
-                        selectedDate: _selectedCalendarDate,
-                        tasks: _tasks,
-                        onPreviousMonth: () => _changeMonth(-1),
-                        onNextMonth: () => _changeMonth(1),
-                        onDateSelected: _selectCalendarDate,
-                        onTaskDropped: _copyTaskToDay,
-                        onTaskHover: (day) => _dragHoverDay.value = day,
-                      ),
-                      const SizedBox(height: 14),
-                      SelectedDaySummary(
-                        date: _selectedCalendarDate,
-                        tasks: _selectedDayTasks,
-                      ),
-                    ],
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -968,11 +1179,17 @@ class _SummaryLine extends StatelessWidget {
     required this.pending,
     required this.completed,
     required this.overdue,
+    required this.streak,
+    required this.onStreakTap,
   });
 
   final int pending;
   final int completed;
   final int overdue;
+
+  /// Chuỗi ngày thói quen dài nhất hiện tại; chạm chip lửa để xem chi tiết.
+  final int streak;
+  final VoidCallback onStreakTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1000,6 +1217,31 @@ class _SummaryLine extends StatelessWidget {
               '$overdue',
               'quá hạn',
               const Color(0xFFC64B3C),
+            ),
+            Tooltip(
+              message: 'Thói quen hằng ngày',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onStreakTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.local_fire_department_rounded,
+                        color: Color(0xFFE8711A),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '$streak',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -1086,7 +1328,10 @@ class _TaskDragFeedback extends StatelessWidget {
               Text(
                 day == null
                     ? 'Kéo tới một ngày trên lịch'
-                    : 'Thả vào ${_formatDay(day)}',
+                    : day.hour == 0 && day.minute == 0
+                    ? 'Thả vào ${_formatDay(day)}'
+                    : 'Thả vào ${_formatDay(day)} · '
+                          '${day.hour.toString().padLeft(2, '0')}:00',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,

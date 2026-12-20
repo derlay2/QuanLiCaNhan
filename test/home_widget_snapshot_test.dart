@@ -29,14 +29,35 @@ void main() {
     expect(snapshot.overdueCount, 1);
   });
 
-  test('toi da ba dong, co hien trang thai qua han', () {
+  test('toi da bon dong, viec sap toi xep truoc', () {
     final snapshot = HomeWidgetSnapshot.build([
       for (var i = 1; i <= 5; i++)
         _task('Viec $i', due: DateTime(2026, 9, 6 + i, 8)),
     ], now: now);
 
-    expect(snapshot.items, hasLength(3));
+    expect(snapshot.items, hasLength(4));
     expect(snapshot.items.first, startsWith('Viec 1 · 07/09 08:00'));
+    expect(snapshot.nextDue, DateTime(2026, 9, 7, 8));
+  });
+
+  test('viec sap toi di truoc viec qua han', () {
+    final snapshot = HomeWidgetSnapshot.build([
+      _task('Qua han', due: DateTime(2026, 9, 4, 17)),
+      _task('Sap toi', due: DateTime(2026, 9, 6, 15)),
+    ], now: now);
+
+    expect(snapshot.items.first, startsWith('Sap toi'));
+    expect(snapshot.items.last, 'Qua han · quá hạn');
+    expect(snapshot.nextDue, DateTime(2026, 9, 6, 15));
+  });
+
+  test('khong co viec con han thi nextDue la null', () {
+    final snapshot = HomeWidgetSnapshot.build([
+      _task('Qua han', due: DateTime(2026, 9, 4, 17)),
+    ], now: now);
+
+    expect(snapshot.nextDue, isNull);
+    expect(snapshot.toJson()['nextDue'], 0);
   });
 
   test('viec qua han hien chu quá hạn thay vi gio', () {
@@ -63,6 +84,7 @@ void main() {
       'items': <String>[],
       'finance': '',
       'health': '',
+      'nextDue': 0,
     });
   });
 

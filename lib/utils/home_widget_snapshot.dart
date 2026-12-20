@@ -15,7 +15,12 @@ class HomeWidgetSnapshot {
     required this.items,
     this.finance = '',
     this.health = '',
+    this.nextDue,
   });
+
+  /// Hạn của việc sắp tới đầu tiên (chưa quá hạn), để widget đếm ngược. `null`
+  /// nếu không có việc nào còn hạn trong tương lai.
+  final DateTime? nextDue;
 
   /// Số công việc chưa xong.
   final int openCount;
@@ -32,7 +37,7 @@ class HomeWidgetSnapshot {
   /// Dòng lịch tập hôm nay, rỗng nếu chưa có hồ sơ sức khỏe.
   final String health;
 
-  static const maxItems = 3;
+  static const maxItems = 4;
   static const _maxTitleLength = 40;
 
   factory HomeWidgetSnapshot.build(
@@ -66,13 +71,42 @@ class HomeWidgetSnapshot {
         .length;
     final stats = LifeStats.compute(data);
 
+    final upcoming = _upcomingFirst(ranked, now);
+    final shown = upcoming.take(maxItems).toList();
+    DateTime? nextDue;
+    for (final task in upcoming) {
+      final due = task.dueDate;
+      if (due != null && !due.isBefore(now)) {
+        nextDue = due;
+        break;
+      }
+    }
+
     return HomeWidgetSnapshot(
       openCount: ranked.length,
       overdueCount: overdue,
-      items: [for (final task in ranked.take(maxItems)) _line(task, now)],
+      items: [for (final task in shown) _line(task, now)],
       finance: _financeLine(data, stats),
       health: _healthLine(data),
+      nextDue: nextDue,
     );
+  }
+
+  /// Sắp xếp để việc sắp tới lên trước: có hạn trong tương lai (gần nhất trước),
+  /// rồi việc quá hạn, rồi việc không có hạn theo thứ tự ưu tiên.
+  static List<TaskModel> _upcomingFirst(List<TaskModel> ranked, DateTime now) {
+    final future =
+        ranked
+            .where((t) => t.dueDate != null && !t.dueDate!.isBefore(now))
+            .toList()
+          ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    final overdue =
+        ranked
+            .where((t) => t.dueDate != null && t.dueDate!.isBefore(now))
+            .toList()
+          ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    final undated = ranked.where((t) => t.dueDate == null);
+    return [...future, ...overdue, ...undated];
   }
 
   Map<String, Object> toJson() => {
@@ -81,6 +115,8 @@ class HomeWidgetSnapshot {
     'items': items,
     'finance': finance,
     'health': health,
+    // Epoch milli của hạn việc sắp tới, 0 nếu không có.
+    'nextDue': nextDue?.millisecondsSinceEpoch ?? 0,
   };
 
   static String _financeLine(LifeData data, LifeStats stats) {

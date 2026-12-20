@@ -47,8 +47,9 @@ if (-not $ready) {
   throw "Speech API chua san sang. Xem log: $backendRoot\speech-api.stderr.log"
 }
 
-adb reverse --remove tcp:8001 2>$null
-adb reverse tcp:8001 tcp:8000 | Out-Null
+# Cổng trên điện thoại trùng cổng backend (8000) để dễ đối chiếu với báo cáo.
+adb reverse --remove tcp:8000 2>$null
+adb reverse tcp:8000 tcp:8000 | Out-Null
 Write-Host 'Speech API san sang. Dang chay Flutter tren dien thoai...'
 
 Set-Location $projectRoot

@@ -66,3 +66,6 @@ app.*.map.json
 /Hình/
 # Cấu hình riêng của máy developer
 /.vscode/settings.json
+
+# Model LLM cuc lon, khong dua vao git
+*.gguf

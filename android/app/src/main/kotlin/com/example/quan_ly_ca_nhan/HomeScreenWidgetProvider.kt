@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
@@ -68,11 +70,17 @@ class HomeScreenWidgetProvider : AppWidgetProvider() {
                 },
             )
 
+            setCountdown(views, snapshot.optLong("nextDue", 0L))
             setOptionalLine(views, R.id.widget_finance, snapshot.optString("finance", ""))
             setOptionalLine(views, R.id.widget_health, snapshot.optString("health", ""))
 
             val items = snapshot.optJSONArray("items")
-            val itemViews = intArrayOf(R.id.widget_item_1, R.id.widget_item_2, R.id.widget_item_3)
+            val itemViews = intArrayOf(
+                R.id.widget_item_1,
+                R.id.widget_item_2,
+                R.id.widget_item_3,
+                R.id.widget_item_4,
+            )
             for ((index, viewId) in itemViews.withIndex()) {
                 val text = items?.optString(index, "").orEmpty()
                 if (text.isEmpty()) {
@@ -86,6 +94,24 @@ class HomeScreenWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, launchIntent(context, widgetId * 2, "home"))
             views.setOnClickPendingIntent(R.id.widget_add, launchIntent(context, widgetId * 2 + 1, "add"))
             return views
+        }
+
+        /// Đồng hồ đếm ngược tới hạn của việc tiếp theo. Chronometer tự chạy trên
+        /// widget nên không cần mở app. Ẩn khi không có hạn trong tương lai hoặc
+        /// Android quá cũ (cần API 24 cho chế độ đếm ngược).
+        private fun setCountdown(views: RemoteViews, nextDueMillis: Long) {
+            val now = System.currentTimeMillis()
+            val show = nextDueMillis > now && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+            val visibility = if (show) View.VISIBLE else View.GONE
+            views.setViewVisibility(R.id.widget_countdown_row, visibility)
+            if (!show) {
+                return
+            }
+            // Chronometer dùng mốc thời gian của đồng hồ hệ thống (elapsedRealtime),
+            // nên quy đổi từ hạn (epoch) sang mốc đó.
+            val base = SystemClock.elapsedRealtime() + (nextDueMillis - now)
+            views.setChronometerCountDown(R.id.widget_countdown, true)
+            views.setChronometer(R.id.widget_countdown, base, null, true)
         }
 
         /// Ẩn dòng khi không có nội dung (chưa có chi tiêu hoặc hồ sơ sức khỏe).

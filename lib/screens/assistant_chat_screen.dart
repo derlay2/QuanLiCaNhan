@@ -1,12 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../ai/assistant_plan.dart';
 import '../ai/life_assistant.dart';
+import '../ai/schedule_chat.dart';
+import '../database/expense_db.dart';
+import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/local_assistant_llm.dart';
 import '../utils/app_log.dart';
+import '../utils/expense_options.dart';
 
 /// Hỏi đáp về công việc. Câu hỏi cố định được trả lời bằng luật; các câu khác
-/// do trợ lý trên máy trả lời dựa trên danh sách công việc.
+/// do trợ lý trên máy trả lời. Model trả JSON, code kiểm tra trước khi hiển thị.
+/// Mọi thay đổi dữ liệu chỉ thực hiện sau khi người dùng bấm "Xác nhận".
 class AssistantChatScreen extends StatefulWidget {
   const AssistantChatScreen({required this.tasks, super.key});
 
@@ -21,6 +27,11 @@ class _ChatMessage {
 
   String text;
   final bool fromUser;
+  ScheduleAction? action;
+  ExpenseDraft? expense;
+  bool resolved = false;
+
+  bool get hasAction => action != null || expense != null;
 }
 
 class _AssistantChatScreenState extends State<AssistantChatScreen> {
@@ -30,6 +41,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     'Hôm nay có việc gì?',
     'Ngày mai có việc gì?',
     'Nên làm gì trước?',
+    'Nhắc tôi nộp báo cáo lúc 17h mai',
     'Tháng này tôi đã chi bao nhiêu?',
     'Ngân sách còn lại bao nhiêu?',
     'BMI của tôi là bao nhiêu?',
@@ -70,18 +82,26 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     }
 
     try {
-      await for (final token in LocalAssistantLlm.answer(question, data)) {
-        if (!mounted) {
-          return;
-        }
-        setState(() => reply.text += token);
-        _scrollToEnd();
+      final context = LifeAssistant.contextFor(data, question);
+      final raw = await LocalAssistantLlm.replyAll(
+        AssistantPlanner.promptFor(question, context, data.now),
+        instruction: AssistantPlanner.instruction,
+      );
+      if (!mounted) {
+        return;
       }
-      if (mounted && reply.text.trim().isEmpty) {
-        setState(
-          () => reply.text = 'Trợ lý chưa trả lời được. Hãy thử hỏi lại.',
-        );
-      }
+      final plan = AssistantPlanner.resolve(
+        raw: raw,
+        source: '$context\n$question',
+        tasks: widget.tasks,
+        question: question,
+      );
+      setState(() {
+        reply.text = plan.text;
+        reply.action = plan is ActionPlan ? plan.action : null;
+        reply.expense = plan is ExpensePlan ? plan.draft : null;
+      });
+      _scrollToEnd();
     } catch (error, stackTrace) {
       AppLog.error('assistant_chat_screen', error, stackTrace);
       if (mounted) {
@@ -94,6 +114,62 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     } finally {
       if (mounted) {
         setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _confirm(_ChatMessage message) async {
+    final action = message.action;
+    final expense = message.expense;
+    if ((action == null && expense == null) || message.resolved || _busy) {
+      return;
+    }
+    setState(() {
+      message.resolved = true;
+      _busy = true;
+    });
+
+    var done = '';
+    try {
+      if (expense != null) {
+        await ExpenseDb.add(
+          amount: expense.amount,
+          isIncome: false,
+          categoryId: expense.categoryId,
+          date: expense.date,
+          note: expense.note,
+        );
+        done = 'Đã ghi chi tiêu ${formatMoney(expense.amount)}.';
+      } else {
+        switch (action!.kind) {
+          case ScheduleActionKind.add:
+            await LocalDb.createTask(
+              title: action.title,
+              dueDate: action.dueDate,
+              categoryId: action.categoryId ?? 'work',
+            );
+            done = 'Đã thêm "${action.title}".';
+          case ScheduleActionKind.move:
+            await LocalDb.updateTask(
+              id: action.taskId!,
+              dueDate: action.dueDate,
+            );
+            done = 'Đã dời "${action.title}".';
+          case ScheduleActionKind.cancel:
+            await LocalDb.deleteTask(action.taskId!);
+            done = 'Đã hủy "${action.title}".';
+        }
+      }
+    } catch (error, stackTrace) {
+      AppLog.error('assistant_chat_screen', error, stackTrace);
+      done = 'Không thực hiện được. Hãy thử lại sau.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _messages.add(_ChatMessage(text: done, fromUser: false));
+        });
+        _scrollToEnd();
       }
     }
   }
@@ -152,6 +228,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             !message.fromUser &&
                             index == _messages.length - 1 &&
                             message.text.isEmpty,
+                        onConfirm: () => _confirm(message),
+                        onDismiss: () => setState(() {
+                          message.resolved = true;
+                          _messages.add(
+                            _ChatMessage(text: 'Đã bỏ qua.', fromUser: false),
+                          );
+                        }),
                       );
                     },
                   ),
@@ -233,15 +316,20 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.accent,
     required this.waiting,
+    required this.onConfirm,
+    required this.onDismiss,
   });
 
   final _ChatMessage message;
   final Color accent;
   final bool waiting;
+  final VoidCallback onConfirm;
+  final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.fromUser;
+    final showActions = message.hasAction && !message.resolved;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -260,12 +348,32 @@ class _Bubble extends StatelessWidget {
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : SelectableText(
-                message.text,
-                style: TextStyle(
-                  color: isUser ? Colors.white : Colors.black87,
-                  height: 1.4,
-                ),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SelectableText(
+                    message.text,
+                    style: TextStyle(
+                      color: isUser ? Colors.white : Colors.black87,
+                      height: 1.4,
+                    ),
+                  ),
+                  if (showActions)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: onDismiss,
+                          child: const Text('Bỏ qua'),
+                        ),
+                        FilledButton(
+                          onPressed: onConfirm,
+                          child: const Text('Xác nhận'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
       ),
     );

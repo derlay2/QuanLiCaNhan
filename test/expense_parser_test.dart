@@ -23,6 +23,9 @@ void main() {
     expect(coffee.categoryId, 'food');
     expect(coffee.note, 'Cà phê sáng');
 
+    // Gõ không dấu vẫn đoán đúng danh mục.
+    expect(ExpenseTextParser.parse('Ca phe 35k').categoryId, 'food');
+
     final salary = ExpenseTextParser.parse('lương tháng 9 15tr');
     expect(salary.isIncome, isTrue);
     expect(salary.categoryId, 'salary');

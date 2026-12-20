@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../database/local_db.dart';
 import '../services/image_text_service.dart';
+import '../utils/calendar_image_parser.dart';
 import '../utils/deadline_extractor.dart';
 import '../utils/ics_codec.dart';
 import '../utils/xlsx_reader.dart';
@@ -195,6 +196,72 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     }
   }
 
+  /// Đọc ảnh lịch rồi chỉ lấy các ô có tên hoặc biệt danh người dùng nhập.
+  Future<void> _scanCalendarForPerson() async {
+    final name = await _askPersonName();
+    if (name == null || name.isEmpty) {
+      return;
+    }
+    try {
+      final lines = await ImageTextService.recognizeLinesFromImage(
+        ImageSource.gallery,
+      );
+      if (lines == null || !mounted) {
+        return;
+      }
+      final found = CalendarImageParser.forPerson(
+        lines,
+        name,
+        now: DateTime.now(),
+      );
+      if (found.isEmpty) {
+        _showMessage('Không tìm thấy "$name" trong ảnh lịch.');
+        return;
+      }
+
+      // Tên trùng nhiều người: để người dùng chọn đúng người trước khi thêm.
+      final titles = found.map((d) => d.title).toSet().toList();
+      var chosen = found;
+      if (titles.length > 1) {
+        final picked = await _pickCalendarName(titles);
+        if (picked == null || !mounted) {
+          return;
+        }
+        chosen = found.where((d) => d.title == picked).toList();
+      }
+      _load(chosen, label: 'Lịch ảnh: $name');
+    } catch (error, stackTrace) {
+      AppLog.error('deadline_import_sheet.calendar', error, stackTrace);
+      _showMessage('Không đọc được ảnh lịch.');
+    }
+  }
+
+  Future<String?> _pickCalendarName(List<String> titles) {
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Chọn đúng người trong lịch'),
+        children: [
+          for (final title in titles)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, title),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(title),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _askPersonName() {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => const _PersonNameDialog(),
+    );
+  }
+
   Future<PlatformFile?> _pickOne(List<String> extensions) async {
     final picked = await FilePicker.pickFiles(
       type: FileType.custom,
@@ -327,6 +394,11 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
                     icon: const Icon(Icons.image_outlined),
                     label: const Text('Chọn ảnh'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: _isSaving ? null : _scanCalendarForPerson,
+                    icon: const Icon(Icons.person_search_outlined),
+                    label: const Text('Lịch ảnh theo tên'),
+                  ),
                 ],
               ],
             ),
@@ -443,6 +515,50 @@ class _RenameDialogState extends State<_RenameDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context, _controller.text.trim()),
           child: const Text('Lưu'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Hộp thoại hỏi tên hoặc biệt danh cần tìm trong ảnh lịch. Controller được
+/// tạo và huỷ cùng widget, không huỷ ngay sau khi hộp thoại đóng.
+class _PersonNameDialog extends StatefulWidget {
+  const _PersonNameDialog();
+
+  @override
+  State<_PersonNameDialog> createState() => _PersonNameDialogState();
+}
+
+class _PersonNameDialogState extends State<_PersonNameDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tên hoặc biệt danh'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: 'Ví dụ: Bảy, Nguyễn Văn Bảy',
+        ),
+        onSubmitted: (text) => Navigator.pop(context, text.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Hủy'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text.trim()),
+          child: const Text('Tìm'),
         ),
       ],
     );

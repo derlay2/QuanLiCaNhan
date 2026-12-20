@@ -118,6 +118,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       for (final item in targets) {
         final source = EmailSummarizer.lineFor(item);
         String? sentence;
+        final stopwatch = Stopwatch()..start();
         if (!modelUnavailable) {
           try {
             sentence = await LocalAssistantLlm.replyChecked(
@@ -130,6 +131,14 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             AppLog.error('email_summary_panel', error, stackTrace);
             modelUnavailable = true;
           }
+        }
+        stopwatch.stop();
+        if (kDebugMode) {
+          debugPrint(
+            '[bench] tom tat ${_summaryDone + 1}/$_summaryTotal: '
+            '${stopwatch.elapsedMilliseconds} ms, '
+            '${sentence != null ? 'model' : 'giu nguyen'}',
+          );
         }
         if (!mounted) {
           return;
@@ -469,7 +478,40 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
           icon: const Icon(Icons.event_available_outlined, size: 18),
           label: const Text('Hạn chót'),
         ),
+        TextButton.icon(
+          onPressed: () => _rescan(),
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Quét lại'),
+        ),
+        TextButton.icon(
+          onPressed: () => _rescan(all: true),
+          icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+          label: const Text('Lấy tất cả'),
+        ),
       ],
+    );
+  }
+
+  /// Quét lại thông báo đang hiện trên thanh thông báo rồi tải lại danh sách.
+  /// [all]: lấy từ mọi app, không chỉ các app đang theo dõi.
+  Future<void> _rescan({bool all = false}) async {
+    final count = all
+        ? await GmailNotificationService.rescanAll()
+        : await GmailNotificationService.rescan();
+    await _refresh();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          count < 0
+              ? 'Chưa kết nối quyền đọc thông báo.'
+              : all
+              ? 'Đã lấy $count thông báo từ mọi app.'
+              : 'Đã quét $count thông báo của các app đang theo dõi.',
+        ),
+      ),
     );
   }
 

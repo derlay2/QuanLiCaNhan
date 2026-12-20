@@ -40,6 +40,7 @@ class NotificationSource {
   static const all = [
     gmail,
     NotificationSource('com.zing.zalo', 'Zalo'),
+    NotificationSource('com.google.android.apps.messaging', 'Tin nhắn'),
     NotificationSource('com.facebook.orca', 'Messenger'),
     NotificationSource('com.microsoft.office.outlook', 'Outlook'),
   ];
@@ -80,6 +81,16 @@ class GmailNotificationService {
       'getWatchedPackages',
     );
     return {...?result};
+  }
+
+  /// Quét lại thông báo đang hiện trên thanh thông báo. Trả về số đã quét, `-1` nếu chưa kết nối.
+  static Future<int> rescan() async {
+    return await _channel.invokeMethod<int>('rescanNotifications') ?? -1;
+  }
+
+  /// Lấy mọi thông báo đang hiện từ mọi app. Trả về số đã lấy, `-1` nếu chưa kết nối.
+  static Future<int> rescanAll() async {
+    return await _channel.invokeMethod<int>('rescanAllNotifications') ?? -1;
   }
 
   static Future<void> setWatchedPackages(Set<String> packages) async {

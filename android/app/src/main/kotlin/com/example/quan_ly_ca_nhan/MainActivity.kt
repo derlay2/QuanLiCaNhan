@@ -88,6 +88,10 @@ class MainActivity : FlutterFragmentActivity() {
 						result.success(null)
 					}
 
+					"rescanNotifications" -> result.success(GmailNotificationListener.rescan())
+
+					"rescanAllNotifications" -> result.success(GmailNotificationListener.rescanAll())
+
 					"clearGmailNotifications" -> {
 						GmailNotificationListener.clearCached(this)
 						result.success(null)

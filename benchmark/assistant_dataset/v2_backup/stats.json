@@ -1,0 +1,36 @@
+{
+  "total": 800,
+  "train": 720,
+  "valid": 80,
+  "attempts": 810,
+  "byKind": {
+    "move": {
+      "ok": 113,
+      "drop": 0
+    },
+    "time": {
+      "ok": 97,
+      "drop": 1
+    },
+    "cancel": {
+      "ok": 112,
+      "drop": 0
+    },
+    "unknown": {
+      "ok": 105,
+      "drop": 0
+    },
+    "add": {
+      "ok": 129,
+      "drop": 0
+    },
+    "add_nodate": {
+      "ok": 125,
+      "drop": 0
+    },
+    "rule": {
+      "ok": 119,
+      "drop": 0
+    }
+  }
+}
