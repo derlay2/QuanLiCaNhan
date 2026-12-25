@@ -1,5 +1,6 @@
 import '../models/task_model.dart';
 import '../utils/vietnamese_text.dart';
+import '../utils/voice_task_parser.dart';
 import 'task_advisor.dart';
 
 /// Hỏi đáp về công việc. Các câu hỏi có dạng cố định được trả lời bằng luật
@@ -64,6 +65,32 @@ class TaskAssistant {
       );
     }
 
+    final when = _answerWhen(question, tasks);
+    if (when != null) {
+      return when;
+    }
+
+    // "Thứ 7 có việc gì?", "Ngày kia có gì?", "25/12 có việc gì?".
+    if (_namedDay.hasMatch(text) &&
+        _mentionsTask(text) &&
+        _questionWord.hasMatch(text)) {
+      // Có giờ cuối ngày thì "thứ 7" hỏi đúng hôm thứ Bảy là hôm nay.
+      final day = VoiceTaskParser.parse(
+        '${question.replaceAll('?', ' ')} lúc 23:59',
+        now: currentTime,
+        rollPastDateToNextYear: false,
+      ).dueDate;
+      if (day != null) {
+        final label = '${_weekdays[day.weekday - 1]} ${day.day}/${day.month}';
+        return _listAnswer(
+          open.where((task) => _sameDay(task.dueDate, day)).toList(),
+          empty: '$label không có công việc nào đến hạn.',
+          header: (count) => '$label có $count việc:',
+          withTime: true,
+        );
+      }
+    }
+
     if (_has(text, const ['bao nhieu viec', 'may viec', 'con viec'])) {
       if (open.isEmpty) {
         return 'Bạn không có công việc nào đang chờ.';
@@ -86,6 +113,98 @@ class TaskAssistant {
     return null;
   }
 
+  static const _weekdays = [
+    'Thứ Hai',
+    'Thứ Ba',
+    'Thứ Tư',
+    'Thứ Năm',
+    'Thứ Sáu',
+    'Thứ Bảy',
+    'Chủ nhật',
+  ];
+
+  static final _namedDay = RegExp(
+    r'\b(?:thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat|ngay (?:kia|mot|\d{1,2})|'
+    r'\d{1,2}/\d{1,2}|\d{1,2} thang \d{1,2})\b',
+  );
+
+  static final _questionWord = RegExp(r'\?|\b(?:gi|nao|may|bao nhieu|khong)\b');
+
+  static final _whenPattern = RegExp(
+    r'\b(?:may gio|khi nao|bao gio|luc nao|ngay nao|hom nao|thu may)\b',
+  );
+
+  /// Câu hỏi một việc diễn ra lúc nào: "Khi nào họp nhóm?".
+  static bool asksWhen(String question) =>
+      _whenPattern.hasMatch(foldVietnamese(question));
+
+  /// Từ dùng để hỏi, không thuộc tên việc.
+  static const _askingWords = {
+    'khi', 'nào', 'bao', 'giờ', 'mấy', 'lúc', 'ngày', 'hôm', 'thứ', 'thì', //
+    'là', 'có', 'việc', 'lịch', 'của', 'tôi', 'mình', 'vậy', 'thế', 'à', //
+    'nhỉ', 'cho', 'hỏi', 'biết', 'vào', 'đến', 'hạn', 'phải', 'cần', 'nay', //
+    'diễn', 'ra', 'bắt', 'đầu', 'deadline',
+  };
+
+  static String? _answerWhen(String question, List<TaskModel> tasks) {
+    if (!asksWhen(question)) {
+      return null;
+    }
+    final asked = VietnameseWords(question);
+    final words = asked.words.where((word) {
+      final isAsking =
+          _askingWords.contains(word) ||
+          (foldVietnamese(word) == word &&
+              _askingWords.any((asking) => foldVietnamese(asking) == word));
+      return !isAsking;
+    }).toList();
+    // "Mai mấy giờ họp?" nói ngày mai, "gặp chị Mai lúc mấy giờ" là tên người.
+    final withoutTomorrow = words.where((word) => word != 'mai').toList();
+    for (final wanted in [words, withoutTomorrow]) {
+      if (wanted.isEmpty) {
+        continue;
+      }
+      final matches = tasks.where((task) {
+        final title = VietnameseWords(task.title);
+        return wanted.every(
+          (word) =>
+              title.contains(word) ||
+              title.words.any((own) => foldVietnamese(own) == word),
+        );
+      }).toList();
+      if (matches.isEmpty) {
+        continue;
+      }
+      final open = matches.where((task) => !task.isCompleted).toList();
+      if (open.isEmpty) {
+        return '"${matches.first.title}" đã hoàn thành.';
+      }
+      open.sort(
+        (a, b) => (a.dueDate ?? DateTime(9999)).compareTo(
+          b.dueDate ?? DateTime(9999),
+        ),
+      );
+      return open.take(_maxRankedAnswer).map(_whenLine).join('\n');
+    }
+    return null;
+  }
+
+  static String _whenLine(TaskModel task) {
+    final due = task.dueDate;
+    if (due == null) {
+      return '"${task.title}" chưa đặt ngày giờ.';
+    }
+    final time = _timeOf(due);
+    return '"${task.title}": ${_weekdays[due.weekday - 1]} '
+        '${due.day}/${due.month}${time.isEmpty ? '' : ' lúc $time'}.';
+  }
+
+  /// 23:59 là hạn "trong ngày", không phải giờ hẹn.
+  static String _timeOf(DateTime due) => due.hour == 23 && due.minute == 59
+      ? ''
+      : '${due.hour.toString().padLeft(2, '0')}:'
+            '${due.minute.toString().padLeft(2, '0')}';
+
   /// Ngữ cảnh gửi cho model: các việc chưa xong, đã xếp theo thứ tự của app.
   static String contextFor(List<TaskModel> tasks) {
     final ranked = TaskAdvisor.rank(tasks).take(_maxContextTasks).toList();
@@ -107,12 +226,18 @@ class TaskAssistant {
     List<TaskModel> items, {
     required String empty,
     required String Function(int count) header,
+    bool withTime = false,
   }) {
     if (items.isEmpty) {
       return empty;
     }
     items.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
-    final lines = [for (final task in items) '- ${task.title}'];
+    final lines = [
+      for (final task in items)
+        withTime && _timeOf(task.dueDate!).isNotEmpty
+            ? '- ${_timeOf(task.dueDate!)} ${task.title}'
+            : '- ${task.title}',
+    ];
     return '${header(items.length)}\n${lines.join('\n')}';
   }
 

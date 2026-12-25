@@ -4,9 +4,9 @@ import '../ai/assistant_plan.dart';
 import '../ai/life_assistant.dart';
 import '../ai/schedule_chat.dart';
 import '../database/expense_db.dart';
-import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/local_assistant_llm.dart';
+import '../services/schedule_action_runner.dart';
 import '../utils/app_log.dart';
 import '../utils/expense_options.dart';
 import '../widgets/model_download_dialog.dart';
@@ -153,26 +153,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
         );
         done = 'Đã ghi chi tiêu ${formatMoney(expense.amount)}.';
       } else {
-        switch (action!.kind) {
-          case ScheduleActionKind.add:
-            await LocalDb.createTask(
-              title: action.title,
-              dueDate: action.dueDate,
-              endAt: action.endAt,
-              categoryId: action.categoryId ?? 'work',
-            );
-            done = 'Đã thêm "${action.title}".';
-          case ScheduleActionKind.move:
-            await LocalDb.updateTask(
-              id: action.taskId!,
-              dueDate: action.dueDate,
-              endAt: action.endAt,
-            );
-            done = 'Đã dời "${action.title}".';
-          case ScheduleActionKind.cancel:
-            await LocalDb.deleteTask(action.taskId!);
-            done = 'Đã hủy "${action.title}".';
-        }
+        done = await ScheduleActionRunner.run(action!);
       }
     } catch (error, stackTrace) {
       AppLog.error('assistant_chat_screen', error, stackTrace);

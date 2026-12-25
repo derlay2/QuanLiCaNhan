@@ -9,9 +9,11 @@ import 'package:quan_ly_ca_nhan/models/expense_model.dart';
 import 'package:quan_ly_ca_nhan/models/task_model.dart';
 import 'package:quan_ly_ca_nhan/services/backup_service.dart';
 import 'package:quan_ly_ca_nhan/services/habit_repository.dart';
+import 'package:quan_ly_ca_nhan/services/schedule_action_runner.dart';
 import 'package:quan_ly_ca_nhan/services/settings_service.dart';
 import 'package:quan_ly_ca_nhan/utils/backup_codec.dart';
 import 'package:quan_ly_ca_nhan/utils/sync_clock.dart';
+import 'package:quan_ly_ca_nhan/utils/task_options.dart';
 
 import 'test_helpers.dart';
 
@@ -106,6 +108,57 @@ void main() {
     expect(file.existsSync(), isFalse);
     await _switchTo('dung');
     expect(LocalDb.getAllTasks(), isEmpty);
+  });
+
+  test('doi may: khoi phuc ca ngan sach, suc khoe va thoi quen', () async {
+    await _switchTo('may-cu');
+    await SettingsService.setMonthlyBudget(3000000);
+    await SettingsService.saveHealthProfile(_profile);
+    await HabitRepository.add('Chạy bộ');
+    final habit = HabitRepository.habits.value.single;
+    await HabitRepository.toggleDay(habit.id, DateTime(2026, 12, 20));
+    final backup = BackupCodec.decode(BackupService.exportContent());
+
+    await _switchTo('may-moi');
+    final result = await BackupService.restore(backup);
+    expect(result.restoredPersonal, hasLength(3));
+    expect(SettingsService.monthlyBudget, 3000000);
+    expect(SettingsService.healthProfile?.heightCm, 170);
+    expect(
+      HabitRepository.habits.value.single.isDoneOn(DateTime(2026, 12, 20)),
+      isTrue,
+    );
+
+    // Khôi phục lại lần nữa không đè lên điều người dùng vừa đặt.
+    await SettingsService.setMonthlyBudget(9000000);
+    final again = await BackupService.restore(backup);
+    expect(again.restoredPersonal, isEmpty);
+    expect(SettingsService.monthlyBudget, 9000000);
+  });
+
+  test('mot cau nhieu thu tao moi ngay mot viec, giu gio ket thuc', () async {
+    await _switchTo('tap-gym');
+    final days = [
+      DateTime(2030, 1, 7, 6),
+      DateTime(2030, 1, 9, 6),
+      DateTime(2030, 1, 11, 6),
+    ];
+    final count = await ScheduleActionRunner.addTasks(
+      title: 'Tập gym',
+      dueDate: days.first,
+      endAt: DateTime(2030, 1, 7, 7),
+      dueDates: days,
+      recurrence: TaskRecurrence.weekly,
+    );
+    expect(count, 3);
+    final tasks = LocalDb.getAllTasks()
+      ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    expect(tasks.map((t) => t.dueDate), days);
+    expect(tasks.last.endAt, DateTime(2030, 1, 11, 7));
+    expect(
+      tasks.every((t) => t.recurrenceType == TaskRecurrence.weekly.index),
+      isTrue,
+    );
   });
 
   group('ExpenseDb', () {

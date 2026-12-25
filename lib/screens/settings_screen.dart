@@ -199,7 +199,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         mimeType: 'application/json',
       );
       if (saved != null) {
-        _showMessage('Đã sao lưu dữ liệu');
+        _showMessage(
+          'Đã sao lưu. Tệp không được mã hóa và có cả hồ sơ sức khỏe, hãy cất '
+          'ở nơi riêng tư.',
+        );
       }
     } catch (error, stackTrace) {
       AppLog.error('settings_screen', error, stackTrace);
@@ -225,6 +228,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: const Text(
           'Các công việc và khoản chi chưa có trên máy sẽ được thêm vào. '
           'Mục đã có chỉ được thay bằng bản sao lưu nếu bản đó mới hơn. '
+          'Ngân sách và hồ sơ sức khỏe chỉ được điền khi máy chưa có. '
           'Không mục nào bị xóa.',
         ),
         actions: [
@@ -248,7 +252,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final result = await BackupService.restore(data);
       _showMessage(
         'Công việc: thêm ${result.tasksRestored}, giữ ${result.tasksKept}. '
-        'Chi tiêu: thêm ${result.expensesRestored}, giữ ${result.expensesKept}.',
+        'Chi tiêu: thêm ${result.expensesRestored}, giữ ${result.expensesKept}.'
+        '${result.restoredPersonal.isEmpty ? '' : ' Đã khôi phục ${result.restoredPersonal.join(', ')}.'}',
       );
     } on BackupFormatException catch (error) {
       _showMessage(error.message);

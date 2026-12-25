@@ -36,8 +36,8 @@ class SettingsService {
   static const _focusDndActiveKey = 'focus_dnd_active';
 
   /// Ngân sách và hồ sơ sức khỏe là dữ liệu của người, không phải của máy, nên
-  /// nằm trong box riêng theo tài khoản. Chúng chưa được đồng bộ lên mạng, vì
-  /// vậy đăng xuất chỉ đóng box lại chứ không xóa.
+  /// nằm trong box riêng theo tài khoản. Chúng chưa được đồng bộ lên mạng (có
+  /// trong tệp sao lưu), vì vậy đăng xuất chỉ đóng box lại chứ không xóa.
   static const _personalKeys = [
     _monthlyBudgetKey,
     _healthHeightCmKey,

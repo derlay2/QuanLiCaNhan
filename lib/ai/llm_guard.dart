@@ -1,11 +1,16 @@
+import '../utils/vietnamese_number.dart';
+
 /// Kiểm tra đầu ra của model trên máy có bám dữ liệu nguồn không.
 ///
 /// Model nhỏ hay bịa ngày giờ, số tiền và số lượng. Mọi con số trong đầu ra
 /// phải có trong nguồn, so theo nguyên cụm: "1/2" không khớp với "21/2".
-/// Các câu nói trạng thái ("đã bị hủy") cũng phải có trong nguồn. Có một chỗ
-/// lạ là coi cả câu không đáng tin (fail-closed).
+/// Số viết bằng chữ được đổi ra số; tiền chỉ khớp với tiền, "3 việc" không khớp
+/// với "3 ngày". Trạng thái ("đã xong", "dời"), cách nói thời gian ("tuần sau")
+/// và tên riêng cũng phải có trong nguồn. Có một chỗ lạ là coi cả câu không đáng
+/// tin (fail-closed).
 ///
-/// Chưa bắt được: số viết bằng chữ, và câu sai mà chỉ dùng từ có trong nguồn.
+/// Chưa bắt được: tên riêng viết thường hoặc đứng đầu câu, và câu sai mà chỉ
+/// dùng từ có trong nguồn (ví dụ gán đúng con số cho sai việc).
 class LlmGuard {
   const LlmGuard._();
 
@@ -16,15 +21,44 @@ class LlmGuard {
   /// Các cụm trong [output] không có trong [source].
   static List<String> unmatchedTokens(String output, String source) {
     final known = _scan(source).toList();
-    final sourceText = _unifyCancel(source.toLowerCase());
+    final sourceText = _unify(source.toLowerCase());
+    final sourceWords = {
+      for (final match in _word.allMatches(sourceText)) match.group(0)!,
+    };
     return [
       for (final fact in _scan(output))
         if (!known.any(fact.isSupportedBy)) fact.raw,
       for (final match in _status.allMatches(output.toLowerCase()))
-        if (!sourceText.contains(_unifyCancel(match.group(1)!)))
+        if (!sourceText.contains(_unify(match.group(1) ?? match.group(2)!)))
+          match.group(0)!,
+      for (final match in _relativeTime.allMatches(output.toLowerCase()))
+        if (!sourceText.contains(_unify(match.group(0)!))) match.group(0)!,
+      for (final match in _properName.allMatches(output))
+        if (!sourceWords.contains(match.group(0)!.toLowerCase()) &&
+            !_labels.contains(match.group(0)!.toLowerCase()))
           match.group(0)!,
     ];
   }
+
+  static final _relativeTime = RegExp(
+    r'(?<!\p{L})(?:hôm (?:nay|qua|kia)|ngày (?:mai|kia|mốt)|'
+    r'(?:tuần|tháng|năm) (?:này|nay|sau|tới|trước|ngoái)|chủ nhật|'
+    r'thứ (?:[2-7]|hai|ba|tư|năm|sáu|bảy))(?![\p{L}\p{N}])',
+    unicode: true,
+  );
+
+  /// Chữ viết hoa giữa câu. Đầu câu, sau dấu hai chấm hoặc sau dấu mở ngoặc thì
+  /// chữ hoa không nói lên điều gì.
+  static final _properName = RegExp(
+    r'(?<=[\p{L}\p{N},)]\s)\p{Lu}[\p{L}]+',
+    unicode: true,
+  );
+
+  /// Nhãn của app, không phải tên riêng.
+  static const _labels = {
+    'bmi', 'email', 'gmail', 'zalo', 'internet', 'cao', 'vừa', 'thấp', //
+    'thứ', 'chủ', 'hai', 'ba', 'tư', 'năm', 'sáu', 'bảy', 'nhật',
+  };
 
   /// Chỉ kiểm tra giờ, dùng cho mốc ISO do model sinh ra khi thêm hoặc dời việc.
   static bool hasKnownTimes(String output, String source) {
@@ -34,13 +68,50 @@ class LlmGuard {
         .every((fact) => known.any(fact.isSupportedBy));
   }
 
-  static String _unifyCancel(String text) => text.replaceAll('huỷ', 'hủy');
+  static String _unify(String text) => text
+      .replaceAll('huỷ', 'hủy')
+      .replaceAll('tuần tới', 'tuần sau')
+      .replaceAll('tháng tới', 'tháng sau')
+      .replaceAll('năm ngoái', 'năm trước');
 
   static final _status = RegExp(
     r'(?<!\p{L})(?:đã|bị|được)(?:\s+(?:bị|được))?\s+'
-    r'(hủy|huỷ|hoãn|dời|xóa|hoàn thành|xong|thanh toán)(?!\p{L})',
+    r'(hủy|huỷ|hoãn|dời|xóa|hoàn thành|xong|thanh toán)(?!\p{L})'
+    // Đổi lịch thì chỉ cần nhắc tới là phải có trong nguồn.
+    r'|(?<!\p{L})(hủy|huỷ|hoãn|dời|lùi lịch|chuyển sang)(?!\p{L})',
     unicode: true,
   );
+
+  static const _nouns =
+      'việc|ngày|tuần|tháng|năm|buổi|khoản|lần|phút|tiếng|người';
+
+  static const _spelledDigits = {
+    'một': 1,
+    'hai': 2,
+    'ba': 3,
+    'bốn': 4,
+    'năm': 5,
+    'sáu': 6,
+    'bảy': 7,
+    'tám': 8,
+    'chín': 9,
+    'mười': 10,
+  };
+
+  /// "ba việc", "hai công việc" -> "3 việc". Chỉ đổi khi ngay sau là danh từ
+  /// đếm được, để "năm nay", "một số" giữ nguyên.
+  static final _spelledCount = RegExp(
+    '(?<![\\p{L}\\p{N}])(?<!thứ )(${_spelledDigits.keys.join('|')})'
+    r'(?=\s+(?:công\s+)?(?:việc|ngày|tuần|buổi|khoản|lần|phút|tiếng|người)(?!\p{L}))',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  static String _withDigits(String text) =>
+      replaceSpelledMoney(text).replaceAllMapped(
+        _spelledCount,
+        (match) => '${_spelledDigits[match[1]!.toLowerCase()]}',
+      );
 
   static final _fact = RegExp(
     r'(?<![\d/])(?:'
@@ -54,7 +125,9 @@ class LlmGuard {
     // Tiền.
     r'|(?<money>\d+(?:[.,]\d+)*)\s*(?<unit>k|nghìn|ngàn|triệu|tr|tỷ|tỉ|đồng|vnđ|vnd|đ)(?!\p{L})'
     // Số còn lại.
-    r'|(?<number>\d+(?:[.,]\d+)*)'
+    r'|(?<number>\d+(?:[.,]\d+)*)(?:\s+(?:công\s+)?(?<noun>'
+    '$_nouns'
+    r')(?!\p{L}))?'
     r')',
     caseSensitive: false,
     unicode: true,
@@ -64,7 +137,9 @@ class LlmGuard {
   static final _listMarker = RegExp(r'^\s*\d{1,2}[.)]\s+', multiLine: true);
 
   static Iterable<_FactToken> _scan(String text) sync* {
-    for (final match in _fact.allMatches(text.replaceAll(_listMarker, ''))) {
+    for (final match in _fact.allMatches(
+      _withDigits(text.replaceAll(_listMarker, '')),
+    )) {
       final raw = match.group(0)!;
       String? group(String name) => match.namedGroup(name);
 
@@ -109,6 +184,7 @@ class LlmGuard {
         raw,
         money == null ? _Kind.number : _Kind.money,
         value: _valueOf(money ?? group('number')!, group('unit')),
+        noun: group('noun')?.toLowerCase(),
       );
     }
   }
@@ -201,6 +277,7 @@ class _FactToken {
     this.minutes = 0,
     this.spokenMinutes = 0,
     this.value = 0,
+    this.noun,
   });
 
   final String raw;
@@ -216,6 +293,9 @@ class _FactToken {
   final int spokenMinutes;
   final double value;
 
+  /// Danh từ được đếm: "việc" trong "3 việc".
+  final String? noun;
+
   bool isSupportedBy(_FactToken source) {
     switch (kind) {
       case _Kind.date:
@@ -230,8 +310,17 @@ class _FactToken {
                 (minutes == spokenMinutes && minutes == source.spokenMinutes));
       case _Kind.money:
       case _Kind.number:
+        if (source.value != value) {
+          return false;
+        }
+        if (source.kind == kind) {
+          return noun == null || source.noun == null || noun == source.noun;
+        }
+        // "3 đồng" không lấy từ "3 việc", còn "35000" và "35.000 đ" là một.
         return (source.kind == _Kind.money || source.kind == _Kind.number) &&
-            source.value == value;
+            value >= 1000 &&
+            noun == null &&
+            source.noun == null;
     }
   }
 }

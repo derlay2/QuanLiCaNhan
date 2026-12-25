@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../ai/schedule_chat.dart';
-import '../../database/local_db.dart';
 import '../../models/task_model.dart';
+import '../../services/schedule_action_runner.dart';
 import '../../theme/app_theme.dart';
 import '../hold_to_talk_button.dart';
 
@@ -84,26 +84,7 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
 
     final String done;
     try {
-      switch (action.kind) {
-        case ScheduleActionKind.add:
-          await LocalDb.createTask(
-            title: action.title,
-            dueDate: action.dueDate,
-            endAt: action.endAt,
-            categoryId: action.categoryId ?? 'work',
-          );
-          done = 'Đã thêm "${action.title}".';
-        case ScheduleActionKind.move:
-          await LocalDb.updateTask(
-            id: action.taskId!,
-            dueDate: action.dueDate,
-            endAt: action.endAt,
-          );
-          done = 'Đã dời "${action.title}".';
-        case ScheduleActionKind.cancel:
-          await LocalDb.deleteTask(action.taskId!);
-          done = 'Đã hủy "${action.title}".';
-      }
+      done = await ScheduleActionRunner.run(action);
       await widget.onChanged();
     } finally {
       if (mounted) {

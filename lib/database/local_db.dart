@@ -131,6 +131,15 @@ class LocalDb {
 
   static TaskModel? getTask(String id) => _taskBox.get(id);
 
+  /// Sửa mốc đồng bộ của một việc. Không kích hoạt [onTaskChanged].
+  static Future<void> restamp(String id, DateTime updatedAt) async {
+    final task = _taskBox.get(id);
+    if (task != null) {
+      task.updatedAt = updatedAt;
+      await _taskBox.put(id, task);
+    }
+  }
+
   /// Ghi bản nhận được từ máy khác. Không kích hoạt [onTaskChanged].
   static Future<void> putFromRemote(TaskModel task) async {
     final existing = _taskBox.get(task.id);

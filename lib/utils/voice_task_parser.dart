@@ -10,6 +10,7 @@ class ParsedVoiceTask {
     this.useAlarm,
     this.recurrence,
     this.endAt,
+    this.dueDates = const [],
     this.warning,
   });
 
@@ -27,6 +28,10 @@ class ParsedVoiceTask {
 
   /// Giờ kết thúc khi câu nói rõ khoảng giờ: "từ 9 giờ đến 11 giờ".
   final DateTime? endAt;
+
+  /// Mọi ngày khi câu nói nhiều thứ ("thứ 2, 4, 6"), sớm nhất đứng đầu. Rỗng khi
+  /// chỉ có một ngày.
+  final List<DateTime> dueDates;
 
   /// Phần thời gian không hiểu được hoặc không đặt được, để báo người dùng
   /// thay vì âm thầm bỏ qua.
@@ -171,6 +176,35 @@ class VoiceTaskParser {
     // Phải xét trước "3 giờ tới" (sau 3 giờ nữa).
     final range = text.take(_timeRange);
 
+    // --- Khoảng ngày: "từ 30/12 đến 2/1", "từ thứ 2 đến thứ 6" -----------
+    // Một việc chỉ có một ngày hẹn: đặt vào ngày đầu, giữ cả khoảng trong tên.
+    DateTime? spanStart;
+    final span = text.firstWhere(
+      _dateSpan,
+      (match) =>
+          match.namedGroup('from') != null || match.namedGroup('m1') != null,
+    );
+    if (span != null) {
+      final startMonth = span.namedGroup('m1') ?? span.namedGroup('m2')!;
+      final start = _resolveDate(
+        int.parse(span.namedGroup('d1')!),
+        int.parse(startMonth),
+        null,
+        DateTime(currentTime.year, currentTime.month, currentTime.day),
+        rollPastDateToNextYear,
+      );
+      final endMonth = int.parse(span.namedGroup('m2')!);
+      final endDay = int.parse(span.namedGroup('d2')!);
+      if (start != null && _validDate(2028, endMonth, endDay) != null) {
+        spanStart = start;
+        text.keep(span);
+        warning =
+            'Việc kéo dài nhiều ngày chỉ đặt được vào ngày đầu '
+            '(${start.day}/${start.month}).';
+      }
+    }
+    final weekdaySpan = spanStart == null ? text.keepFirst(_weekdaySpan) : null;
+
     // --- Khoảng thời gian tương đối: "trong 3 tiếng nữa", "sau 30 phút" -----
     DateTime? exactDue;
     int? dayOffset;
@@ -188,6 +222,10 @@ class VoiceTaskParser {
       // Không có "trong/sau" hoặc "nữa/tới" thì "3 giờ" là giờ đồng hồ.
       (match) {
         if (match.group(1) == null && match.group(5) == null) {
+          return false;
+        }
+        // "sau 15h", "sau 3h chiều" là giờ đồng hồ; "sau 3 tiếng" thì không.
+        if (_isClockAfter(match, text)) {
           return false;
         }
         // "ngày 5 tháng tới" là một ngày cụ thể, không phải sau 5 tháng.
@@ -310,6 +348,7 @@ class VoiceTaskParser {
       }
     }
     bool isPeriod(RegExpMatch match) =>
+        !_isNightCount(match, text) &&
         !_mealBefore.hasMatch(text.before(match)) &&
         !_notPeriodAfter.hasMatch(text.after(match));
 
@@ -322,59 +361,90 @@ class VoiceTaskParser {
       }
     }
 
-    final weekdayPattern = _re(
-      r'(?:thứ|thu)\s*(2|3|4|5|6|7|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay)'
-      r'(?:\s+(?:này|nay))?|chủ nhật|chu nhat',
-    );
     final weekdays = <int>{};
-    for (
-      var match = text.take(weekdayPattern);
-      match != null;
-      match = text.take(weekdayPattern)
-    ) {
-      weekdays.add(_weekdayValue(match.group(1)));
+    if (weekdaySpan != null) {
+      weekdays.add(_weekdayValue(weekdaySpan.group(1)));
+      warning = 'Việc kéo dài nhiều ngày chỉ đặt được vào ngày đầu.';
+    } else {
+      for (
+        var match = text.take(_weekdayList);
+        match != null;
+        match = text.take(_weekdayList)
+      ) {
+        for (final item in _weekdayItem.allMatches(match.group(0)!)) {
+          weekdays.add(_weekdayValue(item.group(1)));
+        }
+      }
     }
-    // Hôm nay đúng thứ được nói: còn kịp giờ thì là hôm nay, xét khi đã có giờ.
-    var maybeToday = false;
-    if (weekdays.isNotEmpty) {
+    if (weekdays.isNotEmpty && text.take(_re('tuần này|tuan nay')) != null) {
+      weekOffset = 0;
+    }
+
+    /// Ngày gần nhất rơi vào [weekday]. Hôm nay đúng thứ đó mà còn kịp giờ thì
+    /// là hôm nay. Có nói tuần thì lấy đúng tuần đó.
+    DateTime dateOf(int weekday, {int? hour, int? minute}) {
       if (weekOffset != null) {
-        final first = weekdays.reduce((a, b) => a < b ? a : b);
-        date = addDays(first - today.weekday + 7 * weekOffset);
-      } else {
-        maybeToday = weekdays.contains(today.weekday);
-        final nearest = weekdays
-            .map((day) => (day - today.weekday) % 7)
-            .map((diff) => diff == 0 ? 7 : diff)
-            .reduce((a, b) => a < b ? a : b);
-        date = addDays(nearest);
+        return addDays(weekday - today.weekday + 7 * weekOffset);
       }
-      if (weekdays.length > 1) {
-        warning =
-            'Chưa đặt được nhiều thứ trong một việc, chỉ lấy ngày gần nhất. '
-            'Hãy thêm từng việc cho các ngày còn lại.';
-      }
+      final diff = (weekday - today.weekday) % 7;
+      final isLater =
+          hour != null &&
+          DateTime(
+            today.year,
+            today.month,
+            today.day,
+            hour,
+            minute ?? 0,
+          ).isAfter(currentTime);
+      return addDays(diff == 0 && !isLater ? 7 : diff);
+    }
+
+    if (weekdays.isNotEmpty) {
+      date = dateOf(weekdays.first);
     }
 
     // Dạng "ngày 15", "ngày 15 tháng 9", "15/9[/2026]", "15-9", "ngày 5 tháng sau".
+    String? roomNumber;
     final dayMonth = text.takeWhere(
       _re(
         r'(?:ngày|ngay)\s+(?<d1>\d{1,2})'
         r'(?:\s*[/-]\s*(?<m1>\d{1,2})(?:[/-](?<y1>\d{4}|\d{2}))?'
         r'|\s+(?:tháng|thang)\s+(?:(?<m2>\d{1,2})|(?<next>sau|tới|toi|này|nay))'
         r'(?:\s+(?:năm|nam)\s+(?<y2>\d{4}))?)?'
+        // "10 tháng 3" không có chữ "ngày".
+        r'|(?<d4>\d{1,2})\s+(?:tháng|thang)\s+(?<m4>\d{1,2})'
+        r'(?:\s+(?:năm|nam)\s+(?<y4>\d{4}))?'
         r'|(?<d3>\d{1,2})(?<sep>[/-])(?<m3>\d{1,2})(?:[/-](?<y3>\d{4}|\d{2}))?',
       ),
-      (match) =>
-          match.namedGroup('sep') != '-' ||
-          match.namedGroup('y3') != null ||
-          _isDashDate(match, text),
+      (match) {
+        // "3 ngày 2 đêm" là số ngày, không phải ngày 2.
+        if (match.namedGroup('d1') != null &&
+            _countBefore.hasMatch(text.before(match))) {
+          return false;
+        }
+        if (match.namedGroup('d4') != null) {
+          return match.namedGroup('y4') != null || _isBareDate(match, text);
+        }
+        if (match.namedGroup('sep') == null || match.namedGroup('y3') != null) {
+          return true;
+        }
+        if (match.namedGroup('sep') == '-') {
+          return _isDashDate(match, text);
+        }
+        if (_roomBefore.hasMatch(text.before(match))) {
+          roomNumber = match.group(0);
+          return false;
+        }
+        return true;
+      },
     );
     var invalidDate = false;
     if (dayMonth != null) {
       String? group(String name) => dayMonth.namedGroup(name);
-      final day = int.parse(group('d1') ?? group('d3')!);
-      final monthText = group('m1') ?? group('m2') ?? group('m3');
-      final yearText = group('y1') ?? group('y2') ?? group('y3');
+      final day = int.parse(group('d1') ?? group('d4') ?? group('d3')!);
+      final monthText =
+          group('m1') ?? group('m2') ?? group('m4') ?? group('m3');
+      final yearText = group('y1') ?? group('y2') ?? group('y4') ?? group('y3');
       final year = yearText == null
           ? null
           : int.parse(yearText) + (yearText.length == 2 ? 2000 : 0);
@@ -402,7 +472,16 @@ class VoiceTaskParser {
             'hãy chọn lại ngày.';
       }
       date = resolved;
-      maybeToday = false;
+      weekdays.clear();
+    }
+    if (spanStart != null && dayMonth == null) {
+      date = spanStart;
+      weekdays.clear();
+    }
+    if (roomNumber != null && date == null) {
+      warning =
+          '"$roomNumber" được hiểu là số, không phải ngày. '
+          'Nếu là ngày, hãy viết "ngày $roomNumber".';
     }
 
     // --- Giờ đồng hồ: "lúc 8 giờ 30", "3 giờ chiều", "14:30" ------------
@@ -412,7 +491,7 @@ class VoiceTaskParser {
         ? null
         : text.takeWhere(
             RegExp(
-              '$_start(?:(?:lúc|luc|vào|vao|khoảng|khoang)\\s+)?'
+              '$_start(?:(?:lúc|luc|vào|vao|khoảng|khoang|sau|trước|truoc)\\s+)?'
               '(?:($_clockNumber)\\s*(?:giờ|gio|g|h)'
               '(?:\\s*(kém|kem))?'
               '(?:\\s*(rưỡi|ruoi|\\d{1,2}|$_clockNumber))?'
@@ -478,17 +557,16 @@ class VoiceTaskParser {
       }
     }
 
-    if (maybeToday && hour != null) {
-      final atToday = DateTime(
-        today.year,
-        today.month,
-        today.day,
-        hour,
-        minute ?? 0,
-      );
-      if (atToday.isAfter(currentTime)) {
-        date = today;
-      }
+    final weekdayDates = [
+      for (final weekday in weekdays)
+        dateOf(weekday, hour: hour, minute: minute),
+    ]..sort();
+    if (weekdayDates.isNotEmpty) {
+      date = weekdayDates.first;
+    }
+    // "Thứ 2, 4, 6" không nói tuần nào là lịch lặp lại mỗi tuần.
+    if (weekdayDates.length > 1 && weekOffset == null) {
+      recurrence ??= TaskRecurrence.weekly;
     }
 
     // --- Ghép hạn chót -----------------------------------------------------
@@ -514,6 +592,13 @@ class VoiceTaskParser {
       }
     }
 
+    if (weekOffset == 0 &&
+        dueDate != null &&
+        dueDate.isBefore(currentTime) &&
+        weekdays.isNotEmpty) {
+      warning = 'Thời điểm này của tuần này đã qua.';
+    }
+
     // --- Suy ra mức ưu tiên từ hạn chót gần --------------------------------
     var priorityInferred = false;
     if (priority == null &&
@@ -523,8 +608,20 @@ class VoiceTaskParser {
       priorityInferred = true;
     }
 
+    var title = text.restore(_cleanTitle(text.value, input));
+    final hasOnlyPriority =
+        dueDate == null &&
+        warning == null &&
+        recurrence == null &&
+        useAlarm == null &&
+        (saidLow || saidMedium || priority != null);
+    if (title.isEmpty && hasOnlyPriority) {
+      // "Không quan trọng lắm nhưng gấp": giữ câu gốc làm tên việc.
+      title = input.trim();
+    }
+
     return ParsedVoiceTask(
-      title: _cleanTitle(text.value, input),
+      title: title,
       dueDate: dueDate,
       priority: priority,
       priorityInferred: priorityInferred,
@@ -533,9 +630,106 @@ class VoiceTaskParser {
       endAt: dueDate == null || rangeMinutes == null
           ? null
           : dueDate.add(Duration(minutes: rangeMinutes)),
+      dueDates: dueDate == null || weekdayDates.length < 2
+          ? const []
+          : [
+              for (final day in weekdayDates)
+                DateTime(
+                  day.year,
+                  day.month,
+                  day.day,
+                  dueDate.hour,
+                  dueDate.minute,
+                ),
+            ],
       warning: warning,
     );
   }
+
+  static const _weekdayName =
+      r'(?:thứ|thu)\s*(2|3|4|5|6|7|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay)';
+
+  /// Một thứ, hoặc danh sách: "thứ 2, 4, 6", "thứ hai và chủ nhật". Số đứng sau
+  /// chỉ là thứ khi không phải giờ hay số lượng ("thứ 2, 3h", "thứ 2 5 người").
+  static final _weekdayList = _re(
+    '(?:$_weekdayName(?:\\s+(?:này|nay))?|chủ nhật|chu nhat)'
+    r'(?:(?:\s*[,;+&/-]\s*|\s+(?:và|va)\s+|\s+)'
+    '(?:$_weekdayName|chủ nhật|chu nhat|'
+    r'(?:[2-7]|hai|ba|tư|năm|sáu|bảy)(?![\p{L}\p{N}])'
+    r'(?=\s*(?:$|[,;!?]|\.(?!\d)|[+&/-]\s*(?:[2-7]|thứ|chủ)(?![\p{L}\p{N}])|'
+    r'\d|(?:và|va|lúc|luc|vào|vao|từ|tu|sáng|trưa|chiều|tối|đêm|hàng|hằng|'
+    r'mỗi|tuần|tuan|này)(?![\p{L}\p{N}])))))*',
+  );
+  static final _weekdayItem = _re(
+    r'(?:(?:thứ|thu)\s*)?'
+    r'(2|3|4|5|6|7|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay)|chủ nhật|chu nhat',
+  );
+  static final _weekdaySpan = _re(
+    '(?:(?:từ|tu)\\s+)?$_weekdayName\\s+(?:đến|den|tới)\\s+'
+    '(?:$_weekdayName|chủ nhật|chu nhat)',
+  );
+
+  static final _dateSpan = _re(
+    r'(?:(?<from>từ|tu)\s+)?(?:(?:ngày|ngay)\s+)?'
+    r'(?<d1>\d{1,2})(?:/(?<m1>\d{1,2}))?'
+    r'\s*(?:đến|den|tới|toi|-|–|—)\s*(?:(?:hết|het)\s+)?'
+    r'(?:(?:ngày|ngay)\s+)?(?<d2>\d{1,2})'
+    r'(?:/|\s+(?:tháng|thang)\s+)(?<m2>\d{1,2})',
+  );
+
+  static final _startsWithPeriod = _re('sáng|trưa|trua|chiều|chieu|tối|đêm');
+
+  /// "sau 15h", "sau 3h chiều": mốc giờ. "sau 3 tiếng", "sau 2h nữa" và
+  /// "sau 24 giờ" là khoảng thời gian.
+  static bool _isClockAfter(RegExpMatch match, _Text text) {
+    if (_fold(match.group(1) ?? '') != 'sau' ||
+        match.group(5) != null ||
+        !const {'h', 'gio'}.contains(_fold(match.group(3)!))) {
+      return false;
+    }
+    final hour = _durationValue(match.group(2)!);
+    final after = text.after(match).trimLeft();
+    return (hour > 12 && hour < 24) ||
+        _startsWithPeriod.matchAsPrefix(after) != null;
+  }
+
+  static final _countBefore = RegExp(r'(?<![\d/])\d{1,2}\s+$');
+
+  /// "3 ngày 2 đêm": số đêm, không phải buổi đêm.
+  static bool _isNightCount(RegExpMatch match, _Text text) =>
+      _fold(match.group(0)!) == 'dem' &&
+      _countBefore.hasMatch(text.before(match));
+
+  static final _unitAfter = RegExp(
+    r'^\s*(?:triệu|trieu|tr|k|nghìn|nghin|ngàn|ngan|đồng|đ|%|lần|lan|kỳ|ky|'
+    r'tuổi|tuoi|ngày|ngay|người|nguoi|cái|cai)(?![\p{L}\p{N}])',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _termBefore = _re(
+    r'(?:kỳ|ky|đợt|dot|lần|lan|quý|trả góp|tra gop|kỳ hạn|ky han|bảo hành|bao hanh|gói|goi|được|'
+    r'thuê|thue|gửi|vay)\s*$',
+  );
+
+  /// "10 tháng 3" là ngày, trừ khi nói thời hạn: "trả góp 10 tháng 3 triệu".
+  static bool _isBareDate(RegExpMatch match, _Text text) {
+    final day = int.parse(match.namedGroup('d4')!);
+    final month = int.parse(match.namedGroup('m4')!);
+    return day >= 1 &&
+        day <= 31 &&
+        month >= 1 &&
+        month <= 12 &&
+        !_unitAfter.hasMatch(text.after(match)) &&
+        !_termBefore.hasMatch(text.before(match).trimRight());
+  }
+
+  /// "phòng 5/3", "tỉ số 2/1": số, không phải ngày. "Họp lớp 5/3" là ngày.
+  static final _roomBefore = RegExp(
+    '$_start(?:phòng|phong|số(?:\\s+nhà)?|tỉ số|tỷ số|tỉ lệ|tỷ lệ|ngõ|ngách|hẻm|kiệt|căn|'
+    'tầng|trang|chương|câu|mục|(?<!họp |hop )(?:lớp|lop))\\s+\$',
+    caseSensitive: false,
+    unicode: true,
+  );
 
   static final _emptyLabel = RegExp(
     r'^(?:công |cong )?(?:việc|viec)\s*[:,-]\s*',
@@ -682,6 +876,10 @@ class VoiceTaskParser {
     DateTime today,
     bool roll,
   ) {
+    // DateTime tự đổi "tháng 13" thành tháng 1 năm sau.
+    if (month < 1 || month > 12) {
+      return null;
+    }
     if (year != null) {
       return _validDate(year, month, day);
     }
@@ -902,6 +1100,34 @@ class _Text {
   _Text(this.value);
 
   String value;
+  final List<String> _kept = [];
+
+  // Ký tự dùng riêng, không phải chữ hay số nên các mẫu khác bỏ qua.
+  static const _keptMark = '\uE000';
+
+  /// Giữ [match] trong tên việc nhưng không để các mẫu sau đọc lại nó.
+  void keep(RegExpMatch match) {
+    _kept.add(match.group(0)!);
+    value = value.replaceRange(match.start, match.end, _keptMark);
+  }
+
+  RegExpMatch? keepFirst(RegExp pattern) {
+    final match = pattern.firstMatch(value);
+    if (match != null) {
+      keep(match);
+    }
+    return match;
+  }
+
+  String restore(String title) {
+    var result = title;
+    for (final phrase in _kept) {
+      result = result.replaceFirst(_keptMark, phrase);
+    }
+    return result.isEmpty
+        ? result
+        : result[0].toUpperCase() + result.substring(1);
+  }
 
   String before(RegExpMatch match) => value.substring(0, match.start);
 

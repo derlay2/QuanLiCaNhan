@@ -87,6 +87,7 @@ class SyncService {
     hasPendingFiles: AttachmentService.hasPendingUpload,
     uploadFiles: _uploadTaskFiles,
     deleteFile: AttachmentService.deleteRemoteFile,
+    restampLocal: LocalDb.restamp,
     putFromRemote: LocalDb.putFromRemote,
     deleteFromRemote: LocalDb.deleteFromRemote,
     notifyChanged: LocalDb.notifyExternalChange,
@@ -104,6 +105,7 @@ class SyncService {
     toMap: expenseToMap,
     fromMap: expenseFromMap,
     dateFrom: _dateFrom,
+    restampLocal: ExpenseDb.restamp,
     putFromRemote: ExpenseDb.putFromRemote,
     deleteFromRemote: ExpenseDb.deleteFromRemote,
     notifyChanged: ExpenseDb.notifyExternalChange,
@@ -149,6 +151,12 @@ class SyncService {
         unawaited(_expenses.pushDeletion(id, deletedAt: deletedAt));
     _tasks.start(userId);
     _expenses.start(userId);
+  }
+
+  /// Gọi khi mở lại app: giờ máy hoặc kết nối có thể đã được sửa.
+  static Future<void> retryFailed() async {
+    await _tasks.retryFailed();
+    await _expenses.retryFailed();
   }
 
   static Future<void> stop() async {

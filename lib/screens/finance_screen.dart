@@ -105,7 +105,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
           for (final isIncome in const [false, true]) ...[
             ChoiceChip(
               label: Text(isIncome ? 'Thu' : 'Chi'),
-              selected: parsed.isIncome == isIncome,
+              selected: !parsed.isTransfer && parsed.isIncome == isIncome,
               onSelected: (_) => setState(() => _quickIsIncome = isIncome),
             ),
             const SizedBox(width: 8),
@@ -130,6 +130,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
     final parsed = ExpenseTextParser.parse(text, isIncome: _quickIsIncome);
     if (parsed.amount == null) {
       _showMessage('Không thấy số tiền. Thử "cà phê 35k" hoặc "lương 15tr".');
+      return;
+    }
+
+    if (parsed.isTransfer) {
+      _showMessage(
+        'Rút tiền chỉ là chuyển sang tiền mặt nên chưa ghi. Nếu vẫn muốn ghi, '
+        'hãy chọn Chi rồi thêm lại.',
+      );
       return;
     }
 

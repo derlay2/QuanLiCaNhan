@@ -2,6 +2,8 @@ import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../utils/backup_codec.dart';
 import '../utils/sync_clock.dart';
+import 'habit_repository.dart';
+import 'settings_service.dart';
 
 /// Kết quả khôi phục: số mục được ghi vào và số mục giữ nguyên.
 class RestoreResult {
@@ -10,15 +12,19 @@ class RestoreResult {
     required this.tasksKept,
     required this.expensesRestored,
     required this.expensesKept,
+    this.restoredPersonal = const [],
   });
 
   final int tasksRestored;
   final int tasksKept;
   final int expensesRestored;
   final int expensesKept;
+
+  /// Phần cá nhân đã khôi phục: "ngân sách", "hồ sơ sức khỏe", "thói quen".
+  final List<String> restoredPersonal;
 }
 
-/// Xuất và khôi phục dữ liệu công việc, chi tiêu.
+/// Xuất và khôi phục công việc, chi tiêu, ngân sách, hồ sơ sức khỏe và thói quen.
 ///
 /// Khôi phục là gộp theo `id`: mục chưa có trên máy được thêm, mục đã có chỉ
 /// bị ghi đè khi bản sao lưu có `updatedAt` mới hơn. Không xóa gì trên máy.
@@ -33,6 +39,12 @@ class BackupService {
     return BackupCodec.encode(
       tasks: LocalDb.getAllTasks(),
       expenses: ExpenseDb.getAll(),
+      monthlyBudget: SettingsService.monthlyBudget,
+      healthProfile: SettingsService.healthProfile,
+      habits: [
+        for (final habit in HabitRepository.habits.value)
+          (id: habit.id, name: habit.name, days: habit.days),
+      ],
       now: now,
     );
   }
@@ -85,7 +97,35 @@ class BackupService {
       tasksKept: tasksKept,
       expensesRestored: expensesRestored,
       expensesKept: expensesKept,
+      restoredPersonal: await _restorePersonal(data),
     );
+  }
+
+  /// Ngân sách và hồ sơ sức khỏe không có mốc thời gian để so bản nào mới hơn,
+  /// nên chỉ điền khi máy chưa có. Thói quen thì gộp các ngày đã đánh dấu.
+  static Future<List<String>> _restorePersonal(BackupData data) async {
+    final restored = <String>[];
+    if (data.monthlyBudget > 0 && SettingsService.monthlyBudget == 0) {
+      await SettingsService.setMonthlyBudget(data.monthlyBudget);
+      restored.add('ngân sách');
+    }
+    final profile = data.healthProfile;
+    if (profile != null && SettingsService.healthProfile == null) {
+      await SettingsService.saveHealthProfile(profile);
+      restored.add('hồ sơ sức khỏe');
+    }
+    var habitsChanged = false;
+    for (final habit in data.habits) {
+      habitsChanged |= await HabitRepository.merge(
+        habit.id,
+        habit.name,
+        habit.days,
+      );
+    }
+    if (habitsChanged) {
+      restored.add('thói quen');
+    }
+    return restored;
   }
 
   static bool _isNewer(

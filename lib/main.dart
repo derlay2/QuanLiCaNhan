@@ -146,9 +146,11 @@ class _AuthGateState extends State<_AuthGate> {
     _userPreparation = _prepareUser(_user, initial: true);
     // Nút "Hoàn thành" bấm khi app chạy nền được ghi vào tệp chờ.
     _lifecycle = AppLifecycleListener(
-      onResume: () => _userPreparation = _userPreparation.then(
-        (_) => NotificationService.applyPendingCompletions(),
-      ),
+      onResume: () => _userPreparation = _userPreparation.then((_) async {
+        await NotificationService.applyPendingCompletions();
+        // Không chờ: mất mạng thì lệnh ghi treo tới khi có mạng lại.
+        unawaited(SyncService.retryFailed());
+      }),
     );
   }
 

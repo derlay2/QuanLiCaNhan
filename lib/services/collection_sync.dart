@@ -78,6 +78,7 @@ class CollectionSync<T> {
     required this.deleteFromRemote,
     required this.notifyChanged,
     required this.onStatusChanged,
+    this.restampLocal,
     this.hasPendingFiles,
     this.uploadFiles,
     this.deleteFile,
@@ -98,6 +99,9 @@ class CollectionSync<T> {
   final void Function() notifyChanged;
   final void Function() onStatusChanged;
 
+  /// Đổi `updatedAt` của bản trên máy, không gửi lại lần nữa.
+  final Future<void> Function(String id, DateTime updatedAt)? restampLocal;
+
   /// Tệp đính kèm, chỉ công việc mới có.
   final bool Function(T item)? hasPendingFiles;
   final Future<FileUploadResult<T>> Function(String id, String userId)?
@@ -117,6 +121,10 @@ class CollectionSync<T> {
   /// Bản ghi đã thử gửi nhưng thất bại. Còn mục nào ở đây thì dữ liệu trên máy
   /// chưa được coi là đã đồng bộ, dù máy chủ vẫn gửi thay đổi khác về.
   final Map<String, String> _failures = {};
+
+  /// Lệnh xóa chưa gửi được. Bản ghi không còn trên máy nên phải nhớ riêng.
+  final Map<String, ({DateTime deletedAt, List<String> filePaths})>
+  _failedDeletions = {};
   final Set<String> _uploading = {};
   final Map<String, Future<void>> _cleanups = {};
 
@@ -150,6 +158,7 @@ class CollectionSync<T> {
     _streamError = null;
     _unsent.clear();
     _failures.clear();
+    _failedDeletions.clear();
     status = SyncStatus.localOnly;
   }
 
@@ -230,6 +239,24 @@ class CollectionSync<T> {
     return true;
   }
 
+  /// Gửi lại những gì từng thất bại, ví dụ sau khi người dùng chỉnh lại giờ máy.
+  Future<void> retryFailed() async {
+    final deletions = Map.of(_failedDeletions);
+    for (final id in _failures.keys.toList()) {
+      final item = getLocal(id);
+      final deletion = deletions[id];
+      if (item != null) {
+        await push(item);
+      } else if (deletion != null) {
+        await pushDeletion(
+          id,
+          deletedAt: deletion.deletedAt,
+          filePaths: deletion.filePaths,
+        );
+      }
+    }
+  }
+
   /// Gửi bản ghi trước, tệp đính kèm sau: tệp lỗi không được giữ bản ghi lại.
   Future<void> push(T item) async {
     final uid = _userId;
@@ -261,11 +288,15 @@ class CollectionSync<T> {
     if (uid == null) {
       return;
     }
+    _failedDeletions[id] = (deletedAt: deletedAt, filePaths: filePaths);
     await _track(id, () async {
       final accepted = await _send(uid, id, deletedAt, {
         'deleted': true,
         'updatedAt': deletedAt.millisecondsSinceEpoch,
       });
+      if (accepted) {
+        _failedDeletions.remove(id);
+      }
       if (accepted && filePaths.isNotEmpty) {
         final cleanup = _deleteFiles(uid, id, filePaths);
         _cleanups[id] = cleanup;
@@ -318,16 +349,56 @@ class CollectionSync<T> {
           remoteUpdated != null &&
           _isNewer(remoteUpdated, updatedAt)) {
         _failures.remove(id);
+        _failedDeletions.remove(id);
         if (await _applyRemote(id, current)) {
           notifyChanged();
         }
         return false;
+      }
+      if (await _resendWithCurrentTime(
+        uid,
+        id,
+        updatedAt,
+        remoteUpdated,
+        data,
+      )) {
+        return true;
       }
       AppLog.error('Sync.$name.denied', error);
       _failures[id] =
           'Máy chủ từ chối thay đổi. Hãy kiểm tra ngày giờ trên máy.';
       return false;
     }
+  }
+
+  /// Bản ghi mang mốc tương lai vì đồng hồ từng chạy nhanh. Nếu giờ máy nay đã
+  /// sớm hơn mốc đó thì đóng lại mốc theo giờ hiện tại rồi gửi lần nữa.
+  Future<bool> _resendWithCurrentTime(
+    String uid,
+    String id,
+    DateTime rejected,
+    DateTime? onServer,
+    RemoteData data,
+  ) async {
+    final corrected = SyncClock.reissue(id, onServer);
+    if (!corrected.isBefore(rejected)) {
+      return false;
+    }
+    try {
+      await remote.set(uid, id, {
+        ...data,
+        'updatedAt': corrected.millisecondsSinceEpoch,
+      });
+    } on RemoteWriteDenied {
+      return false;
+    }
+    _failures.remove(id);
+    // Người dùng có thể đã sửa tiếp trong lúc gửi: bản đó tự có mốc mới.
+    final local = getLocal(id);
+    if (_isActive(uid) && local != null && updatedAtOf(local) == rejected) {
+      await restampLocal?.call(id, corrected);
+    }
+    return true;
   }
 
   Future<void> _uploadFiles(String uid, String id) async {

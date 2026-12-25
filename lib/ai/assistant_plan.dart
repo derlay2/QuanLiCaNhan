@@ -199,8 +199,8 @@ class AssistantPlanner {
     }
     final parsed = ExpenseTextParser.parse(question);
     final amount = parsed.amount;
-    // Thiếu số tiền trong câu hỏi, hoặc là khoản thu: không ghi.
-    if (amount == null || amount <= 0 || parsed.isIncome) {
+    // Thiếu số tiền trong câu hỏi, là khoản thu hoặc chỉ rút tiền: không ghi.
+    if (amount == null || amount <= 0 || parsed.isIncome || parsed.isTransfer) {
       return null;
     }
     final categoryId = json['category'];

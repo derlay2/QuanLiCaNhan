@@ -9,9 +9,12 @@
 | Dữ liệu | Nơi lưu | Ghi chú |
 |---|---|---|
 | Công việc: tiêu đề, hạn, ưu tiên, ghi chú, tệp đính kèm | Trên máy (Hive, mã hóa) | Nếu đăng nhập, được đồng bộ lên Firebase Firestore |
-| Chi tiêu và ngân sách tháng | Trên máy | Không gửi lên máy chủ trừ khi đồng bộ theo tài khoản |
-| Hồ sơ sức khỏe (chiều cao, cân nặng, tuổi, mục tiêu) | Trên máy (mã hóa) | Chỉ dùng để gợi ý tập luyện trên máy |
-| Thông báo lấy khi người dùng bấm quét (tiêu đề, nội dung hiện trên thông báo) | Trên máy, chưa mã hóa | Tối đa 500 thông báo, giữ tối đa 30 ngày, xóa khi đăng xuất |
+| Chi tiêu | Trên máy (Hive, mã hóa) | Nếu đăng nhập, được đồng bộ lên Firebase Firestore |
+| Ngân sách tháng và thói quen | Trên máy (Hive, mã hóa) | Không đồng bộ; đăng xuất không xóa, chỉ đóng lại theo tài khoản |
+| Tệp đính kèm | Trên máy, trong thư mục riêng của ứng dụng, không mã hóa thêm | Nếu đăng nhập, được tải lên Firebase Storage |
+| Tệp sao lưu (.json) do người dùng tự xuất | Nơi người dùng chọn, **không mã hóa** | Có công việc, chi tiêu, ngân sách, hồ sơ sức khỏe và thói quen |
+| Hồ sơ sức khỏe (chiều cao, cân nặng, tuổi, mục tiêu) | Trên máy (mã hóa) | Chỉ dùng để gợi ý tập luyện trên máy; không đồng bộ |
+| Thông báo lấy khi người dùng bấm quét (tiêu đề, nội dung hiện trên thông báo) | Trên máy (mã hóa AES-256, khóa trong Android Keystore) | Tối đa 500 thông báo, giữ tối đa 30 ngày, xóa khi đăng xuất |
 | Tài khoản đăng nhập (email, mã người dùng) | Firebase Authentication | Chỉ khi người dùng chọn đăng nhập |
 
 ## 2. Quyền đọc thông báo
@@ -46,11 +49,12 @@
 | Khởi động cùng máy | Đặt lại nhắc việc sau khi khởi động lại máy |
 | Vân tay / sinh trắc học | Khóa ứng dụng, khi người dùng bật |
 | Quyền đọc thông báo | Tùy chọn, để quét thanh thông báo khi người dùng bấm nút |
-| Micrô | Nhập công việc bằng giọng nói |
+| Micrô | Nhập công việc bằng giọng nói. Việc nhận dạng do dịch vụ giọng nói của máy thực hiện, âm thanh có thể được gửi tới nhà cung cấp dịch vụ đó (thường là Google) |
 
 ## 6. Người dùng có thể làm gì
 
 - Xóa thông báo đã lưu trong màn trợ lý.
+- Sao lưu và khôi phục dữ liệu bằng tệp .json trong Cài đặt.
 - Xuất công việc ra tệp lịch (.ics) để sao lưu hoặc chuyển sang ứng dụng khác.
 - Dùng ứng dụng không cần tài khoản: dữ liệu chỉ ở trên máy và không được đồng bộ lên Firebase.
 - Gỡ ứng dụng, dữ liệu trên máy sẽ bị xóa theo.

@@ -1,6 +1,6 @@
 // Kiểm tra firestore.rules trên Firestore emulator (cần Java và Firebase CLI).
 //   npm install --prefix tool/firestore_rules_test
-//   firebase emulators:exec --only firestore --project demo-rules-check "node tool/firestore_rules_test/rules.test.mjs"
+//   firebase emulators:exec --only firestore,storage --project demo-rules-check "npm run check --prefix tool/firestore_rules_test"
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { doc, setDoc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';

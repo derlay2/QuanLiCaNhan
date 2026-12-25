@@ -27,6 +27,8 @@ class LifeAssistant {
     'chi bao nhiêu',
     'chi hết',
     'chi nhiều',
+    'chi ít',
+    'chi hơn',
     'chi gì',
     'chi cho',
     'tôi chi',
@@ -37,6 +39,7 @@ class LifeAssistant {
     'tiêu bao nhiêu',
     'tiêu hết',
     'tiêu nhiều',
+    'tiêu ít',
     'tiêu gì',
     'tôi tiêu',
     'mình tiêu',
@@ -175,6 +178,10 @@ class LifeAssistant {
 
   static String _finance(VietnameseWords words, String folded, LifeData data) {
     final now = data.now;
+    final comparison = _compare(words, folded, data);
+    if (comparison != null) {
+      return comparison;
+    }
     final period = _periodOf(words, folded, now);
     if (period == null) {
       return 'Mình chỉ tính được chi tiêu theo ngày, tuần, tháng hoặc năm. '
@@ -237,6 +244,91 @@ class LifeAssistant {
       );
     }
     return buffer.toString();
+  }
+
+  /// Kỳ đứng trước nó, dùng khi câu chỉ nói một kỳ: "tháng này chi nhiều hơn?".
+  static const _previousPeriod = {
+    'hôm nay': 'hôm qua',
+    'tuần này': 'tuần trước',
+    'tháng này': 'tháng trước',
+    'năm nay': 'năm ngoái',
+  };
+  static const _comparablePeriods = [
+    'hôm nay',
+    'hôm qua',
+    'hôm kia',
+    'tuần này',
+    'tuần trước',
+    'tháng này',
+    'tháng trước',
+    'năm nay',
+    'năm ngoái',
+    'năm trước',
+  ];
+
+  /// "Tháng này chi nhiều hơn tháng trước không?". `null` khi không so sánh.
+  static String? _compare(VietnameseWords words, String folded, LifeData data) {
+    if (!words.containsAny(const ['hơn', 'so với', 'bằng']) ||
+        RegExp(r'\bhon \d').hasMatch(folded)) {
+      return null;
+    }
+    final named = <(int, String)>[
+      for (final phrase in _comparablePeriods)
+        if (words.contains(phrase)) (words.indexOf(phrase), phrase),
+      for (final match in RegExp(
+        r'thang \d{1,2}(?:(?:/| nam )\d{4})?(?!\d)',
+      ).allMatches(folded))
+        (' '.allMatches(folded.substring(0, match.start)).length, match[0]!),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    final phrases = [for (final item in named) item.$2];
+    if (phrases.length == 1 && _previousPeriod[phrases.single] != null) {
+      phrases.add(_previousPeriod[phrases.single]!);
+    }
+    if (phrases.length != 2) {
+      return null;
+    }
+    final periods = [
+      for (final phrase in phrases)
+        ?_periodOf(VietnameseWords(phrase), foldVietnamese(phrase), data.now),
+    ];
+    if (periods.length != 2) {
+      return null;
+    }
+
+    final isIncome = words.contains('thu nhập');
+    final category = isIncome
+        ? null
+        : categoriesFor(
+            isIncome: false,
+          ).where((c) => words.contains(c.label.toLowerCase())).firstOrNull;
+    final amounts = [
+      for (final period in periods)
+        _sum(
+          data.expenses.where(
+            (e) =>
+                e.isIncome == isIncome &&
+                (category == null || e.categoryId == category.id) &&
+                !e.date.isBefore(period.from) &&
+                e.date.isBefore(period.to),
+          ),
+        ),
+    ];
+    final verb = isIncome ? 'thu' : 'chi';
+    final forCategory = category == null ? '' : ' cho ${category.label}';
+    final difference = amounts[0] - amounts[1];
+    final second = periods[1].label;
+    final result = difference == 0
+        ? 'hai kỳ bằng nhau'
+        : '${difference > 0 ? 'nhiều' : 'ít'} hơn '
+              '${formatMoney(difference.abs())}';
+    // So một kỳ mới đi được một phần với cả kỳ trước thì phải nói rõ.
+    final ongoing = periods.where((p) => p.to.isAfter(data.now)).firstOrNull;
+    final note = ongoing == null
+        ? ''
+        : ' ${ongoing.label} chưa hết nên con số còn thay đổi.';
+    return '${periods[0].label} $verb ${formatMoney(amounts[0])}$forCategory, '
+        '${second[0].toLowerCase()}${second.substring(1)} $verb '
+        '${formatMoney(amounts[1])}: $result.$note';
   }
 
   /// Các cách nói thời gian chưa tính được. Phải nói rõ, không trả lời thay

@@ -77,6 +77,8 @@ class _Device {
         remoteFile: data['file'] as String?,
       ),
       dateFrom: (value) => value is int ? _date(value) : null,
+      restampLocal: (id, at) async =>
+          items[id] = _Item(id, items[id]!.text, at.millisecondsSinceEpoch),
       putFromRemote: (item) async => items[item.id] = item,
       deleteFromRemote: (id) async => items.remove(id),
       notifyChanged: () {},
@@ -276,5 +278,40 @@ void main() {
     await phone.save(_Item('a', 'Đúng giờ', now));
     await _settle();
     expect(laptop.items['a']!.text, 'Đúng giờ');
+  });
+
+  test('chinh lai gio dung thi ban bi tu choi tu len duoc', () async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ahead = now + const Duration(hours: 3).inMilliseconds;
+    server
+      ..now = now
+      ..docs['a'] = {'text': 'Cũ', 'updatedAt': now - 60000, 'deleted': false};
+
+    // Bản ghi mang mốc nhanh 3 giờ, còn giờ máy nay đã đúng.
+    await phone.save(_Item('a', 'Sửa lúc giờ sai', ahead));
+    expect(server.docs['a']!['text'], 'Sửa lúc giờ sai');
+    expect(server.docs['a']!['updatedAt'], lessThan(ahead));
+    expect(phone.items['a']!.updatedAt, server.docs['a']!['updatedAt']);
+    await _settle();
+    expect(phone.sync.status, SyncStatus.synced);
+
+    // Lệnh xóa cũng vậy.
+    await phone.delete('a', ahead);
+    expect(server.docs['a']!['deleted'], isTrue);
+  });
+
+  test('mo lai app thi gui lai ban va lenh xoa tung that bai', () async {
+    await phone.save(_Item('b', 'Sẽ xóa', 100));
+    server.denyAll = true;
+    await phone.save(_Item('a', 'Họp', 100));
+    await phone.delete('b', 200);
+    expect(phone.sync.status, SyncStatus.error);
+
+    server.denyAll = false;
+    await phone.sync.retryFailed();
+    await _settle();
+    expect(server.docs['a']!['text'], 'Họp');
+    expect(server.docs['b']!['deleted'], isTrue);
+    expect(phone.sync.status, SyncStatus.synced);
   });
 }

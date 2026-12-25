@@ -188,11 +188,11 @@ void main() {
     expect(parse('Họp lúc 10 giờ').endAt, isNull);
   });
 
-  test('nhieu thu: lay ngay gan nhat va noi ro', () {
+  test('nhieu thu: han dau la ngay gan nhat, kem du cac ngay', () {
     final parsed = parse('Tập gym thứ 2 thứ 4 thứ 6 lúc 6 giờ');
     expect(parsed.title, 'Tập gym');
     expect(parsed.dueDate, DateTime(2026, 12, 25, 6));
-    expect(parsed.warning, isNotNull);
+    expect(parsed.dueDates, hasLength(3));
   });
 
   test('muc uu tien', () {

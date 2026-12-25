@@ -69,7 +69,7 @@ void main() {
         'Xăng 1tr2': 1200000,
         '5 triệu rưỡi tiền nhà': 5500000,
         'Cà phê 35k, bánh mì 20k': 55000,
-        'Áo 200k, giảm 50k': 200000,
+        'Áo 200k, giảm 50k': 150000,
         'Hai mươi nghìn gửi xe': 20000,
         'Hai muoi nghin gui xe': 20000,
         'Ăn cưới năm trăm nghìn': 500000,

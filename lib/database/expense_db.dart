@@ -142,6 +142,15 @@ class ExpenseDb {
     changes.value++;
   }
 
+  /// Sửa mốc đồng bộ của một khoản. Không kích hoạt [onChanged].
+  static Future<void> restamp(String id, DateTime updatedAt) async {
+    final expense = _box.get(id);
+    if (expense != null) {
+      expense.updatedAt = updatedAt;
+      await _box.put(id, expense);
+    }
+  }
+
   /// Ghi bản nhận được từ máy khác. Không kích hoạt [onChanged].
   static Future<void> putFromRemote(ExpenseModel expense) async {
     await _box.put(expense.id, expense);

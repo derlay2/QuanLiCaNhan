@@ -1,4 +1,5 @@
 import '../models/task_model.dart';
+import 'task_options.dart';
 import 'vietnamese_text.dart';
 import 'voice_task_parser.dart';
 
@@ -10,6 +11,8 @@ class QuickScheduleCommand {
     this.title,
     this.dueDate,
     this.endAt,
+    this.dueDates = const [],
+    this.recurrence = TaskRecurrence.none,
     this.warning,
     this.candidates = const [],
     this.error,
@@ -19,6 +22,10 @@ class QuickScheduleCommand {
   final String? title;
   final DateTime? dueDate;
   final DateTime? endAt;
+
+  /// Mọi ngày khi câu nói nhiều thứ, rỗng khi chỉ có một ngày.
+  final List<DateTime> dueDates;
+  final TaskRecurrence recurrence;
 
   /// Phần thời gian chưa hiểu được, để báo người dùng trước khi xác nhận.
   final String? warning;
@@ -68,6 +75,8 @@ class QuickScheduleCommandParser {
         title: parsed.title,
         dueDate: parsed.dueDate,
         endAt: parsed.endAt,
+        dueDates: parsed.dueDates,
+        recurrence: parsed.recurrence ?? TaskRecurrence.none,
         warning: parsed.warning,
       );
     }
@@ -86,7 +95,9 @@ class QuickScheduleCommandParser {
         tasks: tasks,
         dueDate: destination.dueDate,
         endAt: destination.endAt,
-        warning: destination.warning,
+        warning: destination.dueDates.length > 1
+            ? 'Một việc chỉ dời được sang một ngày, đang lấy ngày gần nhất.'
+            : destination.warning,
       );
     }
 
@@ -112,14 +123,26 @@ class QuickScheduleCommandParser {
     DateTime? endAt,
     String? warning,
   }) {
+    final open = tasks.where((task) => !task.isCompleted).toList();
+    // Khớp cả tên việc trước, để "hủy họp" không hỏi lại khi có việc tên "Họp".
+    final sourceWords = _wordsOf(source);
+    final exact = open
+        .where((task) => _wordsOf(task.title) == sourceWords)
+        .toList();
     final normalizedSource = _fold(source);
-    final matches = tasks.where((task) {
-      final title = _fold(task.title);
-      return title.length >= 3 &&
-          (normalizedSource.contains(title) ||
-              (normalizedSource.length >= 4 &&
-                  title.contains(normalizedSource)));
-    }).toList();
+    var matches = exact.isNotEmpty
+        ? exact
+        : open.where((task) {
+            final title = _fold(task.title);
+            return title.length >= 3 &&
+                (normalizedSource.contains(title) ||
+                    (normalizedSource.length >= 4 &&
+                        title.contains(normalizedSource)));
+          }).toList();
+    if (matches.isEmpty) {
+      // "Hủy họp", "hủy việc họp nhóm chiều mai": các từ nằm trong tên việc.
+      matches = _byWords(source, open);
+    }
 
     if (matches.isEmpty) {
       return _invalid('Không tìm thấy công việc phù hợp.');
@@ -131,6 +154,27 @@ class QuickScheduleCommandParser {
       warning: warning,
       candidates: matches,
     );
+  }
+
+  static String _wordsOf(String text) => VietnameseWords(text).words.join(' ');
+
+  static const _taskNouns = {'việc', 'công', 'lịch', 'cuộc', 'buổi', 'cái'};
+
+  static List<TaskModel> _byWords(String source, List<TaskModel> tasks) {
+    final wanted = VietnameseWords(
+      source,
+    ).words.where((word) => !_taskNouns.contains(word)).toList();
+    if (wanted.isEmpty) {
+      return const [];
+    }
+    return tasks.where((task) {
+      final title = VietnameseWords(task.title);
+      return wanted.every(
+        (word) =>
+            title.contains(word) ||
+            title.words.any((own) => foldVietnamese(own) == word),
+      );
+    }).toList();
   }
 
   static QuickScheduleCommand _invalid(String error) =>

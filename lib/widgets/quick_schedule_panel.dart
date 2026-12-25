@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
+import '../services/schedule_action_runner.dart';
 import '../utils/quick_schedule_command.dart';
+import '../utils/task_options.dart';
 
 class QuickSchedulePanel extends StatefulWidget {
   const QuickSchedulePanel({
@@ -76,15 +78,32 @@ class _QuickSchedulePanelState extends State<QuickSchedulePanel> {
       title: 'Thêm công việc?',
       details: deadline == null
           ? title
-          : '$title\nHạn chót: ${_formatDate(deadline)}',
+          : [
+              title,
+              if (command.dueDates.isEmpty)
+                'Hạn chót: ${_formatDate(deadline)}'
+              else
+                for (final day in command.dueDates) '• ${_formatDate(day)}',
+              if (command.recurrence != TaskRecurrence.none)
+                'Lặp ${command.recurrence.label.toLowerCase()}',
+              ?command.warning,
+            ].join('\n'),
       confirmLabel: 'Thêm',
     );
     if (!confirmed || !mounted) {
       return;
     }
 
-    await LocalDb.createTask(title: title, dueDate: deadline);
-    await _finish('Đã thêm “$title”');
+    final count = await ScheduleActionRunner.addTasks(
+      title: title,
+      dueDate: deadline,
+      endAt: command.endAt,
+      dueDates: command.dueDates,
+      recurrence: command.recurrence,
+    );
+    await _finish(
+      count > 1 ? 'Đã thêm $count việc “$title”' : 'Đã thêm “$title”',
+    );
   }
 
   Future<TaskModel?> _chooseTask(List<TaskModel> candidates) async {

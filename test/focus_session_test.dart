@@ -83,4 +83,18 @@ void main() {
       expect(session.phaseTotalSeconds, 5 * 60);
     });
   });
+
+  test('biết trước các lần hết giờ để hẹn với hệ thống', () {
+    final session = _session(workMinutes: 25, restMinutes: 5);
+    expect(session.upcomingEnds(2), isEmpty);
+    session.start();
+    final start = _now;
+    expect(session.upcomingEnds(3), [
+      (phase: FocusPhase.work, at: start.add(const Duration(minutes: 25))),
+      (phase: FocusPhase.rest, at: start.add(const Duration(minutes: 30))),
+      (phase: FocusPhase.work, at: start.add(const Duration(minutes: 55))),
+    ]);
+    session.pause();
+    expect(session.upcomingEnds(2), isEmpty);
+  });
 }

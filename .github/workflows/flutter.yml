@@ -28,3 +28,29 @@ jobs:
 
       - name: Kiem tra dinh dang
         run: dart format --output=none --set-exit-if-changed lib test tool
+
+  security-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cai dat cong cu
+        run: |
+          npm install --prefix tool/firestore_rules_test
+          npm install --global firebase-tools@15.30.0
+
+      # Chay tren emulator voi du an demo, khong dung toi Firebase that.
+      - name: Kiem tra Firestore Rules va Storage Rules
+        run: >-
+          firebase emulators:exec --only firestore,storage
+          --project demo-rules-check
+          "npm run check --prefix tool/firestore_rules_test"

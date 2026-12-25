@@ -1,8 +1,10 @@
 import '../models/task_model.dart';
 import '../utils/quick_schedule_command.dart';
+import '../utils/task_options.dart';
 import '../utils/voice_task_parser.dart';
 import '../utils/vietnamese_text.dart';
 import 'life_assistant.dart';
+import 'task_assistant.dart';
 import 'task_categorizer.dart';
 
 /// Hành động mà trợ lý đề xuất. Chỉ thực hiện khi người dùng bấm xác nhận.
@@ -14,6 +16,8 @@ class ScheduleAction {
     required this.title,
     this.dueDate,
     this.endAt,
+    this.dueDates = const [],
+    this.recurrence = TaskRecurrence.none,
     this.taskId,
     this.categoryId,
   });
@@ -22,6 +26,10 @@ class ScheduleAction {
   final String title;
   final DateTime? dueDate;
   final DateTime? endAt;
+
+  /// Mỗi ngày tạo một việc khi câu nói nhiều thứ. Rỗng khi chỉ có một ngày.
+  final List<DateTime> dueDates;
+  final TaskRecurrence recurrence;
   final String? taskId;
 
   /// Danh mục tự đoán từ nội dung khi thêm việc. `null` nghĩa là mặc định.
@@ -138,8 +146,13 @@ class ScheduleChat {
       if (parsed.dueDate != null && parsed.title.trim().isNotEmpty) {
         return ScheduleReply(
           text: _withWarning(
-            'Thêm "${parsed.title}" lúc '
-            '${_formatSpan(parsed.dueDate!, parsed.endAt)}?',
+            _addQuestion(
+              parsed.title,
+              parsed.dueDate!,
+              parsed.endAt,
+              parsed.dueDates,
+              parsed.recurrence ?? TaskRecurrence.none,
+            ),
             parsed.warning,
           ),
           action: ScheduleAction(
@@ -147,13 +160,42 @@ class ScheduleChat {
             title: parsed.title,
             dueDate: parsed.dueDate,
             endAt: parsed.endAt,
+            dueDates: parsed.dueDates,
+            recurrence: parsed.recurrence ?? TaskRecurrence.none,
             categoryId: TaskCategorizer.suggest(parsed.title),
           ),
         );
       }
     }
 
+    // Hỏi giờ của một việc không có trong danh sách.
+    if (TaskAssistant.asksWhen(question)) {
+      return const ScheduleReply(
+        text:
+            'Mình không thấy việc nào khớp tên đó. Bạn thử gõ đúng tên việc '
+            'nhé.',
+      );
+    }
     return const ScheduleReply(text: helpText);
+  }
+
+  /// "Thêm X lúc ...?", hoặc liệt kê từng ngày khi tạo nhiều việc.
+  static String _addQuestion(
+    String title,
+    DateTime due,
+    DateTime? endAt,
+    List<DateTime> dueDates,
+    TaskRecurrence recurrence,
+  ) {
+    final repeat = recurrence == TaskRecurrence.none
+        ? ''
+        : ', lặp ${recurrence.label.toLowerCase()}';
+    if (dueDates.length < 2) {
+      return 'Thêm "$title" lúc ${_formatSpan(due, endAt)}$repeat?';
+    }
+    final time = endAt == null ? _hhmm(due) : '${_hhmm(due)}-${_hhmm(endAt)}';
+    return 'Thêm ${dueDates.length} việc "$title" lúc $time$repeat?\n'
+        '${dueDates.map((day) => '• ${_dayLabel(day)}').join('\n')}';
   }
 
   static ScheduleReply _fromCommand(QuickScheduleCommand command) {
@@ -164,8 +206,13 @@ class ScheduleChat {
           text: _withWarning(
             due == null
                 ? 'Thêm "${command.title}"?'
-                : 'Thêm "${command.title}" lúc '
-                      '${_formatSpan(due, command.endAt)}?',
+                : _addQuestion(
+                    command.title!,
+                    due,
+                    command.endAt,
+                    command.dueDates,
+                    command.recurrence,
+                  ),
             command.warning,
           ),
           action: ScheduleAction(
@@ -173,6 +220,8 @@ class ScheduleChat {
             title: command.title!,
             dueDate: due,
             endAt: command.endAt,
+            dueDates: command.dueDates,
+            recurrence: command.recurrence,
             categoryId: TaskCategorizer.suggest(command.title!),
           ),
         );

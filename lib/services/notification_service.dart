@@ -136,7 +136,9 @@ class NotificationService {
   static Future<int> pendingCount() async =>
       (await _plugin.pendingNotificationRequests()).length;
 
-  static const _focusNotificationId = 999999010;
+  // Hai mã riêng để thông báo hết giờ nghỉ không đè lên hết giờ làm việc.
+  static const _focusWorkEndedId = 999999010;
+  static const _focusRestEndedId = 999999011;
   static const AndroidNotificationDetails _focusAndroidDetails =
       AndroidNotificationDetails(
         'focus_timer',
@@ -146,19 +148,81 @@ class NotificationService {
         priority: Priority.high,
         playSound: true,
       );
+  static const _focusDetails = NotificationDetails(
+    android: _focusAndroidDetails,
+    iOS: _iosDetails,
+  );
 
-  /// Báo khi chế độ tập trung chuyển pha. Không đi qua lịch nhắc công việc.
+  static (int, String, String) _focusMessage(bool workEnded, int restMinutes) =>
+      workEnded
+      ? (_focusWorkEndedId, 'Hết giờ làm việc', 'Nghỉ $restMinutes phút nhé.')
+      : (
+          _focusRestEndedId,
+          'Hết giờ nghỉ',
+          'Bắt đầu phiên làm việc tiếp theo.',
+        );
+
+  /// Lịch hẹn gần nhất có kêu đúng giờ không. Không có quyền báo thức chính xác
+  /// thì Android có thể hoãn, nên bộ đếm trong app phải tự báo.
+  static bool _focusIsExact = false;
+
+  /// Báo khi chế độ tập trung chuyển pha lúc app đang mở. Đã hẹn được đúng giờ
+  /// thì thôi, để không kêu hai lần.
   static Future<void> showFocusPhaseEnded({
     required bool workEnded,
     required int restMinutes,
-  }) => _plugin.show(
-    _focusNotificationId,
-    workEnded ? 'Hết giờ làm việc' : 'Hết giờ nghỉ',
-    workEnded
-        ? 'Nghỉ $restMinutes phút nhé.'
-        : 'Bắt đầu phiên làm việc tiếp theo.',
-    const NotificationDetails(android: _focusAndroidDetails, iOS: _iosDetails),
-  );
+  }) async {
+    if (_focusIsExact) {
+      return;
+    }
+    final (id, title, body) = _focusMessage(workEnded, restMinutes);
+    try {
+      await _plugin.show(id, title, body, _focusDetails);
+    } catch (error, stackTrace) {
+      AppLog.error('NotificationService.showFocus', error, stackTrace);
+    }
+  }
+
+  static Future<void> _focusQueue = Future.value();
+
+  /// Hẹn trước với hệ thống các lần hết giờ sắp tới, thay cho lịch hẹn cũ.
+  /// [ends] rỗng là hủy hết (tạm dừng, đặt lại).
+  static Future<void> scheduleFocusEnds(
+    List<({bool workEnded, DateTime at})> ends, {
+    required int restMinutes,
+  }) {
+    // Bấm bắt đầu rồi tạm dừng thật nhanh: làm lần lượt để lần sau cùng thắng.
+    return _focusQueue = _focusQueue.then((_) async {
+      _focusIsExact = false;
+      try {
+        final pending = await _plugin.pendingNotificationRequests();
+        for (final request in pending) {
+          if (request.id == _focusWorkEndedId ||
+              request.id == _focusRestEndedId) {
+            await _plugin.cancel(request.id);
+          }
+        }
+        if (ends.isEmpty) {
+          return;
+        }
+        final mode = await _scheduleMode();
+        for (final end in ends) {
+          final (id, title, body) = _focusMessage(end.workEnded, restMinutes);
+          await _plugin.zonedSchedule(
+            id,
+            title,
+            body,
+            tz.TZDateTime.from(end.at, tz.local),
+            _focusDetails,
+            androidScheduleMode: mode,
+          );
+        }
+        _focusIsExact = mode == AndroidScheduleMode.exactAllowWhileIdle;
+      } catch (error, stackTrace) {
+        AppLog.error('NotificationService.scheduleFocus', error, stackTrace);
+      }
+    });
+  }
 
   static const _testNotificationId = 999999001;
   static const _testScheduledNotificationId = 999999002;

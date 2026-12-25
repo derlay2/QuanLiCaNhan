@@ -75,6 +75,21 @@ class FocusSession {
     return switched;
   }
 
+  /// Các lần chuyển pha sắp tới khi đang chạy: pha nào kết thúc và lúc nào.
+  List<({FocusPhase phase, DateTime at})> upcomingEnds(int count) {
+    final result = <({FocusPhase phase, DateTime at})>[];
+    var at = _phaseEndsAt;
+    var phase = _phase;
+    while (at != null && result.length < count) {
+      result.add((phase: phase, at: at));
+      phase = phase == FocusPhase.work ? FocusPhase.rest : FocusPhase.work;
+      at = at.add(
+        Duration(minutes: phase == FocusPhase.work ? workMinutes : restMinutes),
+      );
+    }
+    return result;
+  }
+
   void _advance(DateTime startedAt) {
     if (_phase == FocusPhase.work) {
       _completedWorkPhases++;

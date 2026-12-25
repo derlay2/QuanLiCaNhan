@@ -13,6 +13,7 @@ Giữ tính năng dùng `NotificationListenerService`, nhưng chỉ đọc khi n
 
 - Không có `onNotificationPosted`: thông báo mới đến không tự được lưu.
 - Bỏ qua thông báo trông giống mã OTP (`OtpFilter.kt`, có test).
+- Mã hóa bằng AES-256-GCM, khóa nằm trong Android Keystore (`EncryptedText.kt`). Bản cũ lưu chữ thường được mã hóa lại ở lần đọc đầu tiên.
 - Lưu tối đa 500 bản ghi, tự xóa sau 30 ngày, mỗi trường tối đa 5000 ký tự.
 - Trước khi mở cài đặt quyền, hiện hộp thoại giải thích việc đọc, nơi lưu và cách thu hồi (`lib/widgets/email_summary_panel.dart`).
 - Nút "Xóa thông báo đã lưu" xóa dữ liệu trên máy.

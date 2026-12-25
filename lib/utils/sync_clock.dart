@@ -29,6 +29,13 @@ class SyncClock {
     return _issued[id] = result;
   }
 
+  /// Mốc thay cho mốc bị máy chủ từ chối, khi đồng hồ từng chạy nhanh nay đã
+  /// đúng lại: giờ hiện tại, và luôn mới hơn bản [onServer].
+  static DateTime reissue(String id, DateTime? onServer, {DateTime? now}) {
+    _issued.remove(id);
+    return next(id, onServer, now: now);
+  }
+
   static DateTime _toMillis(DateTime value) =>
       DateTime.fromMillisecondsSinceEpoch(value.millisecondsSinceEpoch);
 }

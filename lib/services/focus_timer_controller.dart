@@ -38,27 +38,27 @@ class FocusTimerController extends ChangeNotifier {
   void start() {
     session.start();
     _ticker ??= Timer.periodic(const Duration(seconds: 1), _onTick);
-    unawaited(_syncDnd());
+    _syncSystem();
     notifyListeners();
   }
 
   void pause() {
     session.pause();
     _stopTicker();
-    unawaited(_syncDnd());
+    _syncSystem();
     notifyListeners();
   }
 
   void reset() {
     session.reset();
     _stopTicker();
-    unawaited(_syncDnd());
+    _syncSystem();
     notifyListeners();
   }
 
   void skip() {
     session.skip();
-    unawaited(_syncDnd());
+    _syncSystem();
     notifyListeners();
   }
 
@@ -66,14 +66,17 @@ class FocusTimerController extends ChangeNotifier {
   void applyDurations() {
     _stopTicker();
     _session = _newSession();
-    unawaited(_syncDnd());
+    _syncSystem();
     notifyListeners();
   }
 
   /// Khi app mở lại, phiên trong bộ nhớ đã mất. Nếu lần trước app đã bật
   /// "Không làm phiền" mà chưa tắt (do bị đóng giữa chừng) thì tắt ngay.
   Future<void> restoreDndIfStale() async {
-    if (!SettingsService.focusDndActive || running) return;
+    if (running) return;
+    // Phiên cũ đã mất thì thông báo hết giờ của nó cũng không còn đúng.
+    await NotificationService.scheduleFocusEnds(const [], restMinutes: 0);
+    if (!SettingsService.focusDndActive) return;
     await _setDnd(false);
     await SettingsService.setFocusDndActive(false);
   }
@@ -102,17 +105,34 @@ class FocusTimerController extends ChangeNotifier {
   void _onTick(Timer timer) {
     final switched = session.tick();
     if (switched) {
-      // Vừa chuyển pha: báo người dùng và cập nhật "Không làm phiền".
-      final workEnded = session.phase == FocusPhase.rest;
-      unawaited(
-        NotificationService.showFocusPhaseEnded(
-          workEnded: workEnded,
-          restMinutes: SettingsService.focusRestMinutes,
-        ),
-      );
-      unawaited(_syncDnd());
+      // Vừa chuyển pha: báo người dùng và cập nhật "Không làm phiền". App vừa
+      // được mở lại sau khi pha đã hết từ lâu thì Android đã báo đúng giờ rồi.
+      final elapsed = session.phaseTotalSeconds - session.remainingSeconds;
+      if (elapsed <= _justEndedSeconds) {
+        unawaited(
+          NotificationService.showFocusPhaseEnded(
+            workEnded: session.phase == FocusPhase.rest,
+            restMinutes: session.restMinutes,
+          ),
+        );
+      }
+      _syncSystem();
     }
     notifyListeners();
+  }
+
+  static const _justEndedSeconds = 5;
+
+  /// Báo cho Android trạng thái mới của phiên. Bộ đếm trong app dừng khi app ở
+  /// nền, nên hai lần hết giờ sắp tới được hẹn trước với hệ thống.
+  void _syncSystem() {
+    unawaited(_syncDnd());
+    unawaited(
+      NotificationService.scheduleFocusEnds([
+        for (final end in session.upcomingEnds(2))
+          (workEnded: end.phase == FocusPhase.work, at: end.at),
+      ], restMinutes: session.restMinutes),
+    );
   }
 
   void _stopTicker() {

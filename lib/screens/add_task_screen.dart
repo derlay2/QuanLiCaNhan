@@ -270,6 +270,13 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     );
   }
 
+  /// "Tập gym thứ 2, 4, 6" tạo mỗi ngày một việc, trừ khi người dùng đã tự
+  /// chọn lại hạn chót.
+  List<DateTime?> get _dueDatesToCreate {
+    final days = _detected?.dueDates ?? const <DateTime>[];
+    return _isEditing || _dueManual || days.isEmpty ? [_dueDate] : days;
+  }
+
   Future<void> _saveTask() async {
     final form = _formKey.currentState;
     if (form == null || !form.validate()) {
@@ -303,18 +310,23 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         resetUseAlarm: _useAlarm == null,
       );
     } else {
-      await LocalDb.createTask(
-        title: title,
-        dueDate: _dueDate,
-        endAt: _endAt,
-        categoryId: _categoryId,
-        priorityLevel: _priority.index,
-        recurrenceType: _recurrence.index,
-        note: _noteController.text,
-        subtasks: _subtasks,
-        attachments: _attachments,
-        useAlarm: _useAlarm,
-      );
+      for (final dueDate in _dueDatesToCreate) {
+        await LocalDb.createTask(
+          title: title,
+          dueDate: dueDate,
+          endAt: dueDate == null
+              ? null
+              : LocalDb.shiftedEnd(_dueDate, _endAt, dueDate),
+          categoryId: _categoryId,
+          priorityLevel: _priority.index,
+          recurrenceType: _recurrence.index,
+          note: _noteController.text,
+          subtasks: _subtasks,
+          // Mỗi tệp trên máy chỉ thuộc về một việc.
+          attachments: dueDate == _dueDate ? _attachments : const [],
+          useAlarm: _useAlarm,
+        );
+      }
     }
 
     _saved = true;
@@ -783,6 +795,13 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           icon: Icons.timelapse_rounded,
           label:
               'Đến ${formatClock(detected.endAt!.hour * 60 + detected.endAt!.minute)}',
+        ),
+      if (_dueDatesToCreate.length > 1)
+        DetectionChip(
+          icon: Icons.date_range_rounded,
+          label:
+              'Tạo ${_dueDatesToCreate.length} việc: '
+              '${_dueDatesToCreate.map((day) => '${day!.day}/${day.month}').join(', ')}',
         ),
       if (detected.warning != null)
         DetectionChip(

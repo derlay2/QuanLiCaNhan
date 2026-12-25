@@ -72,6 +72,21 @@ class HabitRepository {
     _publish();
   }
 
+  /// Gộp một thói quen từ bản sao lưu. Trả về `true` nếu có gì thay đổi.
+  static Future<bool> merge(String id, String name, Set<String> days) async {
+    final existing = _find(id);
+    final merged = {...?existing?.days, ...days};
+    if (existing != null && merged.length == existing.days.length) {
+      return false;
+    }
+    await _box.put(id, {
+      'name': existing?.name ?? name,
+      'days': merged.toList(),
+    });
+    _publish();
+    return true;
+  }
+
   static Habit? _find(String id) {
     final raw = _box.get(id);
     return raw == null ? null : _fromRaw(id, raw);

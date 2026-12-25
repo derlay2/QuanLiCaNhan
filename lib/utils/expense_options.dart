@@ -129,6 +129,7 @@ const expenseCategories = [
       'youtube',
       'concert',
       'đi chơi',
+      'vé số',
     ],
   ),
   ExpenseCategory(
@@ -165,7 +166,7 @@ const expenseCategories = [
     icon: Icons.card_giftcard_rounded,
     color: Color(0xFF2F9E8F),
     isIncome: true,
-    keywords: ['thưởng', 'thuong', 'được cho', 'lì xì', 'quà'],
+    keywords: ['thưởng', 'thuong', 'được cho', 'lì xì', 'quà', 'trúng'],
   ),
   ExpenseCategory(
     id: 'business',
@@ -239,6 +240,7 @@ class ParsedExpense {
     this.isIncome = false,
     this.categoryId,
     this.date,
+    this.isTransfer = false,
   });
 
   final String note;
@@ -246,6 +248,9 @@ class ParsedExpense {
   final bool isIncome;
   final String? categoryId;
   final DateTime? date;
+
+  /// Rút tiền chỉ đổi chỗ để tiền, không phải thu hay chi.
+  final bool isTransfer;
 }
 
 /// Phân tích câu nhập nhanh như "cà phê 35k", "lương 15tr", "đổ xăng 1tr2
@@ -298,6 +303,23 @@ class ExpenseTextParser {
     'nhận hoa hồng',
     'nhận học bổng',
     'nhận chuyển khoản',
+  ];
+
+  /// Xét trước mọi động từ: "mua vé số trúng 5tr" vẫn là tiền vào.
+  static const _winning = [
+    'số trúng',
+    'trúng số',
+    'trúng vé số',
+    'trúng xổ số',
+    'trúng độc đắc',
+    'trúng thưởng',
+    'trúng giải',
+  ];
+  static const _withdrawals = [
+    'rút tiền',
+    'rút atm',
+    'rút thẻ',
+    'rút tiết kiệm',
   ];
   static const _givers = {
     'mẹ',
@@ -388,6 +410,9 @@ class ExpenseTextParser {
       return next.containsAny(_giving);
     }
 
+    if (words.containsAny(_winning)) {
+      return true;
+    }
     if (_payingFirst.any(startsWith) && !startsWith('cho thuê')) {
       return false;
     }
@@ -443,10 +468,56 @@ class ExpenseTextParser {
     return null;
   }
 
+  static const _thousand = 'k|nghìn|nghin|ngàn|ngan';
+  static const _million = 'tr|triệu|trieu|củ|cu|m';
+  static const _dong = 'đ|d|vnd|vnđ';
+
+  /// Phần lẻ viết liền luôn thuộc số tiền ("1tr25", "35k5"). Viết cách ra thì
+  /// chỉ nhận khi đứng cuối ý ("3 triệu 2", "80 nghìn 500"), vì "3 triệu 2 tháng" và "35 nghìn
+  /// 2 tô" là số lượng.
   static final _amountPattern = RegExp(
-    '$_start(\\d+(?:[.,]\\d+)*)\\s*'
-    '(?:(k|nghìn|nghin|ngàn|ngan|tr|triệu|trieu|củ|cu|m|đ|d|vnd|vnđ)'
-    '(?:\\s*(\\d{1,3}))?(?:\\s+(rưỡi|ruoi))?)?$_end',
+    '$_start(?<number>\\d+(?:[.,]\\d+)*)\\s*'
+    '(?:(?:(?<thousand>$_thousand)(?:(?<rest1>\\d{1,3})|\\s+(?<rest4>\\d{3})(?=\\s*(?:\$|[,;])))?'
+    '|(?<million>$_million)(?:(?<rest2>\\d{1,3})|\\s+(?<rest3>\\d{1,3})(?=\\s*(?:\$|[,;])))?'
+    '|(?<dong>$_dong))'
+    '(?:\\s+(?<half>rưỡi|ruoi))?)?$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// "35k x 2", "2 x 35k": nhân đơn giá với số lượng.
+  static final _timesAfter = RegExp(
+    '^\\s*[x×*]\\s*(\\d{1,3})(?![\\d.,]|\\s*(?:$_thousand|$_million|$_dong)$_end)',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _timesBefore = RegExp(
+    r'(?<![\d.,])(\d{1,3})\s*[x×*]\s*$',
+    caseSensitive: false,
+  );
+
+  static final _discountBefore = RegExp(
+    '$_start(?:được\\s+)?(?:giảm|bớt|trừ|thối|khuyến mãi|voucher)(?:\\s+(?:giá|thêm|lại))?\\s*\$',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _discountPercent = RegExp(
+    '$_start(?:giảm|bớt)(?:\\s+giá)?\\s*(\\d{1,2})\\s*%',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _discountWord = RegExp(
+    '$_start(?:giảm|bớt|khuyến mãi|voucher)$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _totalBefore = RegExp(
+    '$_start(?:tổng(?:\\s+cộng)?|tất cả|hết)(?:\\s+là)?\\s*\$',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _remainingBefore = RegExp(
+    '$_start(?:chỉ\\s+)?còn(?:\\s+lại)?\\s*\$',
     caseSensitive: false,
     unicode: true,
   );
@@ -458,9 +529,14 @@ class ExpenseTextParser {
     unicode: true,
   );
 
-  /// Có các từ này thì hai số tiền không phải để cộng lại.
+  /// Có các từ này thì hai số tiền không phải để cộng lại: lấy số đầu tiên.
   static final _notAddition = RegExp(
-    '$_start(?:giảm|giam|cọc|coc|còn|trừ|thối|trả trước|tra truoc|nợ)$_end',
+    '$_start(?:cọc|coc|còn|trả trước|tra truoc|nợ|giá gốc|thay vì)$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _notAdditionBetween = RegExp(
+    '$_start(?:được|thành|hoặc|đến|tới)$_end|[-–]',
     caseSensitive: false,
     unicode: true,
   );
@@ -506,33 +582,9 @@ class ExpenseTextParser {
       }
     }
 
-    text = replaceSpelledMoney(text);
-    int? amount;
-    final matches = _amountPattern
-        .allMatches(text)
-        .where((m) => (_amountOf(m) ?? 0) > 0)
-        .where(
-          (m) =>
-              m.group(2) != null ||
-              !_numberLabelBefore.hasMatch(text.substring(0, m.start)),
-        )
-        .toList();
-    // Ưu tiên số có đơn vị tiền ("tháng 9 15tr" -> 15tr); nếu không có thì
-    // lấy số cuối cùng trong câu.
-    final withUnit = matches.where((m) => m.group(2) != null).toList();
-    if (withUnit.length > 1 && _isList(text, withUnit)) {
-      // "Cà phê 35k, bánh mì 20k": ghi một khoản bằng tổng.
-      amount = withUnit.fold(0, (sum, m) => sum! + _amountOf(m)!);
-      for (final match in withUnit.reversed) {
-        text = text.replaceRange(match.start, match.end, ' ');
-      }
-    } else {
-      final chosen = withUnit.firstOrNull ?? matches.lastOrNull;
-      if (chosen != null) {
-        amount = _amountOf(chosen);
-        text = text.replaceRange(chosen.start, chosen.end, ' ');
-      }
-    }
+    final money = _readMoney(replaceSpelledMoney(text));
+    final amount = money.amount;
+    text = money.rest;
 
     final income = isIncome ?? _isIncome(text);
     final words = VietnameseWords(text);
@@ -559,6 +611,8 @@ class ExpenseTextParser {
     var note = text
         .replaceAll(RegExp(r'\s+'), ' ')
         .replaceAll(RegExp(r'\s+(?=[,;])'), '')
+        // "2 x 80k" sau khi bỏ số tiền còn lại "2 x".
+        .replaceFirst(RegExp(r'(?<=\d)\s*[x×*]\s*$'), '')
         .trim();
     note = note.replaceAll(RegExp(r'^[,.;:\-\s]+|[,.;:\-\s]+$'), '').trim();
     if (note.isNotEmpty) {
@@ -571,40 +625,121 @@ class ExpenseTextParser {
       isIncome: income,
       categoryId: categoryId,
       date: date,
+      isTransfer:
+          isIncome == null &&
+          words.containsAny(_withdrawals) &&
+          !words.contains('phí'),
     );
   }
 
-  /// Các khoản được liệt kê, ngăn bằng dấu phẩy, dấu cộng hoặc "và".
-  static bool _isList(String text, List<RegExpMatch> matches) {
+  /// Tính số tiền của cả câu và phần chữ còn lại để làm ghi chú.
+  static ({int? amount, String rest}) _readMoney(String text) {
+    // "35kx2" -> "35k x 2".
+    final spaced = text.replaceAllMapped(
+      RegExp(r'(\d(?:k|tr|đ)?)[x×*](?=\d)', caseSensitive: false),
+      (match) => '${match[1]} x ',
+    );
+    final all = [
+      for (final match in _amountPattern.allMatches(spaced))
+        if ((_amountOf(match) ?? 0) > 0 &&
+            (_unitOf(match) != null ||
+                !_numberLabelBefore.hasMatch(spaced.substring(0, match.start))))
+          _Money(match, _amountOf(match)!, spaced),
+    ];
+    // Ưu tiên số có đơn vị tiền ("tháng 9 15tr" -> 15tr), rồi tới số lớn
+    // ("35000 x 2"); nếu không có thì lấy số cuối cùng trong câu.
+    var items = all.where((m) => _unitOf(m.match) != null).toList();
+    if (items.isEmpty) {
+      items = all.where((m) => m.times > 1).toList();
+    }
+    if (items.isEmpty) {
+      items = [?all.lastOrNull];
+    }
+    if (items.isEmpty) {
+      return (amount: null, rest: spaced);
+    }
+
+    String remove(Iterable<_Money> used) {
+      var rest = spaced;
+      for (final item in used.toList().reversed) {
+        rest = rest.replaceRange(item.start, item.match.end, ' ');
+      }
+      return rest;
+    }
+
+    // "3 cái 50k tổng 150k", "giảm 50k còn 150k": câu đã nói số cuối cùng.
+    final isDiscounted = _discountWord.hasMatch(spaced);
+    for (final item in items) {
+      if (items.length > 1 &&
+          (item.isTotal || (isDiscounted && item.isRemaining))) {
+        return (amount: item.value, rest: remove([item]));
+      }
+    }
+
+    final discounts = items.where((m) => m.isDiscount).toList();
+    var charges = items.where((m) => !m.isDiscount).toList();
+    if (charges.isEmpty) {
+      return (amount: items.first.value, rest: remove([items.first]));
+    }
+    // "Cà phê 35k, bánh mì 20k", "ship 30k đơn 450k": ghi một khoản bằng tổng.
+    if (charges.length > 1 && !_isAddition(spaced, charges)) {
+      charges = [charges.first];
+    }
+    final sum = charges.fold(0, (total, m) => total + m.value);
+    final off = discounts.fold(0, (total, m) => total + m.value);
+    final percent = _discountPercent.firstMatch(spaced);
+    final discounted = percent == null
+        ? sum - off
+        : (sum - off) * (100 - int.parse(percent.group(1)!)) ~/ 100;
+    if (discounted <= 0) {
+      return (amount: sum, rest: remove(charges));
+    }
+    return (
+      amount: discounted,
+      rest: remove(
+        [...charges, ...discounts]..sort((a, b) => a.start - b.start),
+      ),
+    );
+  }
+
+  static bool _isAddition(String text, List<_Money> items) {
     if (_notAddition.hasMatch(text)) {
       return false;
     }
-    for (var i = 1; i < matches.length; i++) {
-      final between = text.substring(matches[i - 1].end, matches[i].start);
-      if (!RegExp(r'[,;+]|\s(?:và|va)\s').hasMatch(between)) {
+    for (var i = 1; i < items.length; i++) {
+      final between = text.substring(items[i - 1].match.end, items[i].start);
+      if (_notAdditionBetween.hasMatch(between) ||
+          !RegExp(r'[\p{L},;+]', unicode: true).hasMatch(between)) {
         return false;
       }
     }
     return true;
   }
 
+  static String? _unitOf(RegExpMatch match) =>
+      match.namedGroup('thousand') ??
+      match.namedGroup('million') ??
+      match.namedGroup('dong');
+
   static int? _amountOf(RegExpMatch match) {
-    final base = _amountValue(match.group(1)!, match.group(2));
+    final unit = _unitOf(match);
+    final base = _amountValue(match.namedGroup('number')!, unit);
     if (base == null) {
       return null;
     }
-    final scale = _scaleOf(match.group(2));
-    if (match.group(4) != null) {
+    final scale = _scaleOf(unit);
+    if (match.namedGroup('half') != null) {
       return base + scale ~/ 2;
     }
-    final rest = match.group(3);
+    final rest =
+        match.namedGroup('rest1') ??
+        match.namedGroup('rest2') ??
+        match.namedGroup('rest3') ??
+        match.namedGroup('rest4');
     if (rest == null) {
       return base;
     }
     // "1tr2" = 1,2 triệu; "1tr25" và "1tr250" = 1,25 triệu; "35k5" = 35,5 nghìn.
-    if (scale == 1) {
-      return null;
-    }
     const divisors = [10, 100, 1000];
     return base + int.parse(rest) * scale ~/ divisors[rest.length - 1];
   }
@@ -631,5 +766,57 @@ class ExpenseTextParser {
       return (value * 1000).round();
     }
     return (value * multiplier).round();
+  }
+}
+
+/// Một số tiền trong câu, đã nhân với số lượng viết cạnh nó.
+class _Money {
+  _Money(this.match, int unitPrice, String text)
+    : times = _timesOf(match, text),
+      isDiscount = ExpenseTextParser._discountBefore.hasMatch(
+        text.substring(0, match.start),
+      ),
+      isTotal = ExpenseTextParser._totalBefore.hasMatch(
+        text.substring(0, match.start),
+      ),
+      isRemaining = ExpenseTextParser._remainingBefore.hasMatch(
+        text.substring(0, match.start),
+      ),
+      start = _startOf(match, text) {
+    value = unitPrice * times;
+  }
+
+  final RegExpMatch match;
+  final int times;
+  final bool isDiscount;
+  final bool isTotal;
+  final bool isRemaining;
+
+  /// Vị trí bắt đầu, gồm cả chữ "giảm", "tổng" đứng ngay trước.
+  final int start;
+  late final int value;
+
+  static int _timesOf(RegExpMatch match, String text) {
+    final count =
+        ExpenseTextParser._timesAfter
+            .firstMatch(text.substring(match.end))
+            ?.group(1) ??
+        ExpenseTextParser._timesBefore
+            .firstMatch(text.substring(0, match.start))
+            ?.group(1);
+    final times = int.tryParse(count ?? '') ?? 1;
+    // "2 x 3" không có đơn vị không phải là tiền.
+    final isMoney =
+        ExpenseTextParser._unitOf(match) != null ||
+        match.namedGroup('number')!.length >= 4;
+    return isMoney && times > 0 ? times : 1;
+  }
+
+  static int _startOf(RegExpMatch match, String text) {
+    final before = text.substring(0, match.start);
+    final word =
+        ExpenseTextParser._discountBefore.firstMatch(before) ??
+        ExpenseTextParser._totalBefore.firstMatch(before);
+    return word?.start ?? match.start;
   }
 }

@@ -80,24 +80,22 @@ class GmailNotificationListener : NotificationListenerService() {
 
     /// Gộp vào bản đã lưu. Trùng thì thay thế, không tạo bản sao.
     private fun merge(records: List<JSONObject>) = synchronized(cacheLock) {
-        val preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        val existing = JSONArray(preferences.getString(RECORDS_KEY, "[]"))
+        val existing = load(this)
         val ids = records.map { it.getString("id") }.toSet()
         val contents = records.map(::contentKey).toSet()
         val retained = (0 until existing.length())
             .mapNotNull(existing::optJSONObject)
             .filter { isStorable(it) && it.optString("id") !in ids && contentKey(it) !in contents }
         val bounded = (retained + records).takeLast(MAX_RECORDS)
-        preferences.edit()
-            .putString(RECORDS_KEY, JSONArray(bounded).toString())
-            // Danh sách theo dõi của bản cũ, nay không còn dùng.
-            .remove("watched_packages")
-            .apply()
+        save(this, JSONArray(bounded))
     }
 
     companion object {
         private const val PREFERENCES = "gmail_notification_cache"
-        private const val RECORDS_KEY = "records"
+        private const val ENCRYPTED_KEY = "records_encrypted"
+
+        /// Bản app cũ lưu chữ thường ở đây; đọc một lần rồi mã hóa lại.
+        private const val PLAIN_KEY = "records"
         private const val MAX_RECORDS = 500
         private const val MAX_FIELD_LENGTH = 5000
         private const val OPENING_LENGTH = 80
@@ -115,6 +113,26 @@ class GmailNotificationListener : NotificationListenerService() {
                 requestRebind(ComponentName(context, GmailNotificationListener::class.java))
             }
             return listener?.scanActive()
+        }
+
+        private fun load(context: Context): JSONArray {
+            val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            val plain = preferences.getString(PLAIN_KEY, null)
+            if (plain != null) {
+                return JSONArray(plain).also { save(context, it) }
+            }
+            val text = preferences.getString(ENCRYPTED_KEY, null)?.let(EncryptedText::decrypt)
+            return JSONArray(text ?: "[]")
+        }
+
+        private fun save(context: Context, records: JSONArray) {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+                .edit()
+                .putString(ENCRYPTED_KEY, EncryptedText.encrypt(records.toString()))
+                .remove(PLAIN_KEY)
+                // Danh sách theo dõi của bản cũ, nay không còn dùng.
+                .remove("watched_packages")
+                .apply()
         }
 
         private fun contentKey(item: JSONObject) =
@@ -138,8 +156,7 @@ class GmailNotificationListener : NotificationListenerService() {
         }
 
         fun readCached(context: Context): List<Map<String, Any>> = synchronized(cacheLock) {
-            val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-            val records = JSONArray(preferences.getString(RECORDS_KEY, "[]"))
+            val records = load(context)
             val retained = JSONArray()
             buildList {
                 for (index in 0 until records.length()) {
@@ -158,7 +175,7 @@ class GmailNotificationListener : NotificationListenerService() {
                     )
                 }
                 if (retained.length() != records.length()) {
-                    preferences.edit().putString(RECORDS_KEY, retained.toString()).apply()
+                    save(context, retained)
                 }
             }
         }
@@ -166,7 +183,8 @@ class GmailNotificationListener : NotificationListenerService() {
         fun clearCached(context: Context) {
             context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
                 .edit()
-                .remove(RECORDS_KEY)
+                .remove(ENCRYPTED_KEY)
+                .remove(PLAIN_KEY)
                 .apply()
         }
     }

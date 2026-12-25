@@ -69,7 +69,15 @@ flutter analyze
 flutter test
 ```
 
-CI (GitHub Actions, `.github/workflows/flutter.yml`) chay hai lenh tren moi
+Kiem tra Firestore Rules va Storage Rules tren emulator (can Java 21, Node va
+Firebase CLI, khong dung toi Firebase that):
+
+```bash
+npm install --prefix tool/firestore_rules_test
+firebase emulators:exec --only firestore,storage --project demo-rules-check "npm run check --prefix tool/firestore_rules_test"
+```
+
+CI (GitHub Actions, `.github/workflows/flutter.yml`) chay cac lenh tren moi
 push va pull request.
 
 ## Tai va cai dat APK
@@ -148,6 +156,8 @@ duoc ban cho nguoi da cai.
 - Hive (cong viec, chi tieu, cai dat, ho so suc khoe, phan hoi goi y) duoc ma
   hoa AES-256. Khoa nam trong Android Keystore, qua `flutter_secure_storage`.
   Box plaintext cu duoc chuyen sang ban ma hoa va xoa file cu o lan mo dau tien.
+- Thong bao da quet duoc ma hoa AES-256-GCM. Tep dinh kem, bo nho dem Firestore
+  va tep sao luu `.json` khong duoc ung dung ma hoa.
 - File Hive va khoa **khong** nam trong ban sao luu Android
   (`res/xml/data_extraction_rules.xml`). Du lieu duoc khoi phuc tu Firestore khi
   dang nhap lai.
@@ -173,7 +183,7 @@ duoc ban cho nguoi da cai.
 
 Mo panel Gmail tren man hinh chinh va cap quyen **Notification access** trong
 Android Settings. App chi doc khi bam nut quet: lay moi thong bao dang hien, cua tat ca app,
-bo qua tin co ma OTP, luu toi da 30 ngay, va tao
+bo qua tin co ma OTP, ma hoa khi luu, luu toi da 30 ngay, va tao
 digest 7 ngay tu title/snippet tren thiet bi. Khong can Gmail OAuth. Gmail can
 bat hien noi dung xem truoc de snippet co trong thong bao. iOS khong cho phep doc
 thong bao cua app khac.

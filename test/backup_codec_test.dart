@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quan_ly_ca_nhan/ai/health_coach.dart';
 import 'package:quan_ly_ca_nhan/models/expense_model.dart';
 import 'package:quan_ly_ca_nhan/models/task_model.dart';
 import 'package:quan_ly_ca_nhan/utils/backup_codec.dart';
@@ -117,5 +118,45 @@ void main() {
       () => BackupCodec.decode(content),
       throwsA(isA<BackupFormatException>()),
     );
+  });
+
+  test('ngân sách, hồ sơ sức khỏe và thói quen nằm trong bản sao lưu', () {
+    final content = BackupCodec.encode(
+      tasks: const [],
+      expenses: const [],
+      monthlyBudget: 5000000,
+      healthProfile: const HealthProfile(
+        heightCm: 170,
+        weightKg: 65,
+        age: 21,
+        gender: HealthGender.undisclosed,
+        daysPerWeek: 4,
+      ),
+      habits: [
+        (id: '1', name: 'Uống nước', days: {'2026-12-20', '2026-12-21'}),
+      ],
+      now: now,
+    );
+    final data = BackupCodec.decode(content);
+    expect(data.monthlyBudget, 5000000);
+    expect(data.healthProfile?.weightKg, 65);
+    expect(data.healthProfile?.daysPerWeek, 4);
+    expect(data.habits.single.name, 'Uống nước');
+    expect(data.habits.single.days, hasLength(2));
+  });
+
+  test('tệp của bản app cũ chưa có phần cá nhân vẫn đọc được', () {
+    final data = BackupCodec.decode(
+      jsonEncode({
+        'format': BackupCodec.format,
+        'version': 1,
+        'exportedAt': '2026-12-01T00:00:00Z',
+        'tasks': <Object>[],
+        'expenses': <Object>[],
+      }),
+    );
+    expect(data.monthlyBudget, 0);
+    expect(data.healthProfile, isNull);
+    expect(data.habits, isEmpty);
   });
 }
