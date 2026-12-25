@@ -191,12 +191,26 @@ Nguồn: `benchmark/prediction_benchmark_test.dart`, 100 người giả lập m�
 
 Dòng cuối là mong muốn: không có quy luật thì app im lặng. Học 400 việc mất khoảng 35 ms trên máy tính.
 
-| Dự báo vào ngày | Nhân đều theo ngày (cách cũ) | Dự báo mới |
+Dự báo chi tiêu, đo lại ngày 25/12/2026 sau khi tách khoản lớn một lần:
+
+| Dự báo vào ngày | Nhân đều theo ngày | Dự báo của app |
 | --- | --- | --- |
-| 5 | sai 104,0% | sai 7,7% |
-| 10 | sai 65,7% | sai 7,1% |
-| 15 | sai 40,8% | sai 5,6% |
-| 20 | sai 18,5% | sai 4,0% |
+| 5 | sai 104,0% | sai 7,6% |
+| 10 | sai 65,7% | sai 6,6% |
+| 15 | sai 40,8% | sai 5,4% |
+| 20 | sai 18,5% | sai 3,9% |
+
+Cùng 100 người đó, nhưng mỗi người có thêm **một khoản 5 - 15 triệu** (học phí) vào ngày 1 - 5 của tháng đang đo:
+
+| Dự báo vào ngày | Nhân đều theo ngày | App trước khi sửa | App hiện nay |
+| --- | --- | --- | --- |
+| 5 | sai 293,6% | sai 111,7% | sai 3,5% |
+| 10 | sai 130,7% | sai 64,1% | sai 3,0% |
+| 15 | sai 72,5% | sai 37,5% | sai 2,4% |
+| 20 | sai 35,3% | sai 19,7% | sai 1,8% |
+
+Khoản lớn một lần là khoản hơn 10 lần khoản thường gặp và hơn 7 ngày chi thường, chưa lặp lại ba lần. Hai ngưỡng này
+chọn theo kinh nghiệm. Sai số ở bảng dưới nhỏ hơn bảng trên vì tổng chi cả tháng lớn hơn, không phải vì dễ đoán hơn.
 
 **Hạn chế:** quy luật do bộ sinh đặt ra, có tiền trọ trả một lần mỗi tháng, nên cách cũ bất lợi rõ. Số này cho biết
 thuật toán tìm lại được quy luật, **không phải** độ chính xác với người dùng thật.

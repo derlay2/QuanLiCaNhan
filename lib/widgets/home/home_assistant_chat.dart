@@ -81,13 +81,8 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     }
     _input.clear();
     final reply = ScheduleChat.reply(question, widget.tasks);
-    setState(() {
-      _lines.add(_ChatLine(text: question, fromUser: true));
-      _lines.add(
-        _ChatLine(text: reply.text, action: reply.action, question: question),
-      );
-    });
-    _scrollToEnd();
+    setState(() => _lines.add(_ChatLine(text: question, fromUser: true)));
+    _add(reply, question);
   }
 
   Future<void> _confirm(_ChatLine line) async {
@@ -212,7 +207,16 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
   void _add(ScheduleReply reply, String? question) {
     setState(
       () => _lines.add(
-        _ChatLine(text: reply.text, action: reply.action, question: question),
+        _ChatLine(
+          text: reply.text,
+          action: reply.action,
+          question: question,
+          choices: [
+            if (question != null)
+              for (final intent in reply.choices)
+                (_intents[intent]!, () => _correct(question, intent)),
+          ],
+        ),
       ),
     );
     _scrollToEnd();
@@ -355,7 +359,10 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
                 ],
               ),
             ],
-            if (action == null && line.question != null && isLast)
+            if (action == null &&
+                line.question != null &&
+                line.choices.isEmpty &&
+                isLast)
               TextButton(
                 style: TextButton.styleFrom(
                   padding: EdgeInsets.zero,

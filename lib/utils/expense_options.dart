@@ -241,6 +241,7 @@ class ParsedExpense {
     this.categoryId,
     this.date,
     this.isTransfer = false,
+    this.isReceived = false,
   });
 
   final String note;
@@ -251,6 +252,10 @@ class ParsedExpense {
 
   /// Rút tiền chỉ đổi chỗ để tiền, không phải thu hay chi.
   final bool isTransfer;
+
+  /// Câu nói rõ tiền đi về phía mình ("Nam trả mình", "được hoàn"), không chỉ
+  /// đoán từ một danh từ như "lương".
+  final bool isReceived;
 }
 
 /// Phân tích câu nhập nhanh như "cà phê 35k", "lương 15tr", "đổ xăng 1tr2
@@ -262,7 +267,7 @@ class ExpenseTextParser {
   static const _end = r'(?![\p{L}\p{N}])';
 
   static final _nonIncomeCompounds = RegExp(
-    '$_start(?:lương thực|luong thuc|thưởng thức|thuong thuc)$_end',
+    '$_start(?:lương thực|luong thuc|thưởng thức|thuong thuc|tự thưởng|tu thuong)$_end',
     caseSensitive: false,
     unicode: true,
   );
@@ -314,7 +319,48 @@ class ExpenseTextParser {
     'trúng độc đắc',
     'trúng thưởng',
     'trúng giải',
+    'nhặt được',
+    'được hoàn',
+    'được trả lại',
+    'được bồi thường',
   ];
+
+  static const _me = ['mình', 'tôi', 'tớ', 'tao'];
+
+  /// "Nam trả mình", "chị Lan chuyển cho mình", "mẹ gửi": tiền đi về phía mình.
+  static bool _givenToMe(VietnameseWords sentence) {
+    final words = sentence.words;
+    bool isOneOf(int index, Iterable<String> expected) =>
+        index < words.length &&
+        VietnameseWords(words[index]).containsAny(expected);
+
+    for (var i = 0; i < words.length; i++) {
+      if (!isOneOf(i, const ['trả', 'chuyển', 'gửi', 'đưa', 'cho', 'biếu'])) {
+        continue;
+      }
+      final before = VietnameseWords(words.take(i).join(' '));
+      final fromGiver = _givers.any((g) => before.indexOf(g) == 0);
+      // "Mua áo cho mình", "nấu cơm cho mình" là làm cho mình, không phải tiền
+      // vào: trước "cho" phải là một người.
+      if (before.containsAny(_paying) ||
+          before.contains('gửi') ||
+          (isOneOf(i, const ['cho']) && !fromGiver && i != 1) ||
+          (i == 0 && !isOneOf(i, const ['trả']))) {
+        continue;
+      }
+      var next = i + 1;
+      while (isOneOf(next, const ['lại', 'nợ', 'tiền', 'cho', 'thêm', 'về'])) {
+        next++;
+      }
+      if (isOneOf(next, _me) ||
+          (next == words.length &&
+              fromGiver &&
+              isOneOf(i, const ['gửi', 'chuyển', 'đưa']))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// "rút 1tr", "rút hết 500k".
   static final _bareWithdrawal = RegExp(
@@ -417,7 +463,7 @@ class ExpenseTextParser {
       return next.containsAny(_giving);
     }
 
-    if (words.containsAny(_winning)) {
+    if (words.containsAny(_winning) || _givenToMe(words)) {
       return true;
     }
     if (_payingFirst.any(startsWith) && !startsWith('cho thuê')) {
@@ -637,6 +683,7 @@ class ExpenseTextParser {
           (words.containsAny(_withdrawals) ||
               _bareWithdrawal.hasMatch(input)) &&
           !words.contains('phí'),
+      isReceived: income && (words.containsAny(_winning) || _givenToMe(words)),
     );
   }
 

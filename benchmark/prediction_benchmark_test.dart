@@ -93,65 +93,78 @@ void main() {
     }
   });
 
-  test('dự báo chi tiêu cuối tháng', () {
-    for (final day in [5, 10, 15, 20]) {
-      var linear = 0.0, learned = 0.0;
-      for (var u = 0; u < _users; u++) {
-        final r = Random(u);
-        final rent = 1500000 + r.nextInt(30) * 100000;
-        final rentDay = 1 + r.nextInt(12);
-        final daily = 60000 + r.nextInt(150000);
-        final all = <ExpenseModel>[];
-        void add(DateTime d, int amount, String category, String note) =>
-            all.add(
-              ExpenseModel(
-                id: '${all.length}',
-                amount: amount,
-                categoryId: category,
-                date: d,
-                createdAt: d,
-                note: note,
-              ),
-            );
-        for (var m = 8; m <= 11; m++) {
-          final drift = 0.8 + r.nextDouble() * 0.4;
-          add(DateTime(2026, m, rentDay), rent, 'bills', 'Tiền trọ');
-          add(DateTime(2026, m, 15), 200000, 'bills', 'Wifi');
-          for (var d = 1; d <= DateTime(2026, m + 1, 0).day; d++) {
-            final weekend = DateTime(2026, m, d).weekday >= 6 ? 1.6 : 1.0;
+  // Nhóm thứ hai có thêm một khoản lớn (học phí, laptop) ngay trong tháng đang đo.
+  for (final hasOneOff in [false, true]) {
+    test('dự báo chi tiêu cuối tháng, khoản lớn một lần: $hasOneOff', () {
+      for (final day in [5, 10, 15, 20]) {
+        var linear = 0.0, learned = 0.0;
+        for (var u = 0; u < _users; u++) {
+          final r = Random(u);
+          final rent = 1500000 + r.nextInt(30) * 100000;
+          final rentDay = 1 + r.nextInt(12);
+          final daily = 60000 + r.nextInt(150000);
+          final all = <ExpenseModel>[];
+          void add(DateTime d, int amount, String category, String note) =>
+              all.add(
+                ExpenseModel(
+                  id: '${all.length}',
+                  amount: amount,
+                  categoryId: category,
+                  date: d,
+                  createdAt: d,
+                  note: note,
+                ),
+              );
+          for (var m = 8; m <= 11; m++) {
+            final drift = 0.8 + r.nextDouble() * 0.4;
+            add(DateTime(2026, m, rentDay), rent, 'bills', 'Tiền trọ');
+            add(DateTime(2026, m, 15), 200000, 'bills', 'Wifi');
+            for (var d = 1; d <= DateTime(2026, m + 1, 0).day; d++) {
+              final weekend = DateTime(2026, m, d).weekday >= 6 ? 1.6 : 1.0;
+              add(
+                DateTime(2026, m, d),
+                (daily * drift * weekend * (0.4 + r.nextDouble() * 1.2))
+                    .round(),
+                'food',
+                'Ăn uống',
+              );
+            }
+            if (r.nextDouble() < 0.5) {
+              add(
+                DateTime(2026, m, 1 + r.nextInt(28)),
+                300000 + r.nextInt(900000),
+                'shopping',
+                'Mua sắm ${r.nextInt(99)}',
+              );
+            }
+          }
+          if (hasOneOff) {
             add(
-              DateTime(2026, m, d),
-              (daily * drift * weekend * (0.4 + r.nextDouble() * 1.2)).round(),
-              'food',
-              'Ăn uống',
+              DateTime(2026, 11, 1 + r.nextInt(5)),
+              5000000 + r.nextInt(100) * 100000,
+              'education',
+              'Học phí',
             );
           }
-          if (r.nextDouble() < 0.5) {
-            add(
-              DateTime(2026, m, 1 + r.nextInt(28)),
-              300000 + r.nextInt(900000),
-              'shopping',
-              'Mua sắm ${r.nextInt(99)}',
-            );
-          }
+          final now = DateTime(2026, 11, day);
+          int sum(Iterable<ExpenseModel> e) =>
+              e.fold(0, (s, x) => s + x.amount);
+          final month = all.where((e) => e.date.month == 11);
+          final actual = sum(month);
+          final known = all.where((e) => !e.date.isAfter(now)).toList();
+          final spent = sum(month.where((e) => !e.date.isAfter(now)));
+          linear += (spent / day * 30 - actual).abs() / actual;
+          learned +=
+              (SpendingForecast.of(known, now).total - actual).abs() / actual;
         }
-        final now = DateTime(2026, 11, day);
-        int sum(Iterable<ExpenseModel> e) => e.fold(0, (s, x) => s + x.amount);
-        final month = all.where((e) => e.date.month == 11);
-        final actual = sum(month);
-        final known = all.where((e) => !e.date.isAfter(now)).toList();
-        final spent = sum(month.where((e) => !e.date.isAfter(now)));
-        linear += (spent / day * 30 - actual).abs() / actual;
-        learned +=
-            (SpendingForecast.of(known, now).total - actual).abs() / actual;
+        // ignore: avoid_print
+        print(
+          '${hasOneOff ? 'Có khoản lớn, ngày' : 'Ngày'} $day: sai số nhân đều theo ngày '
+          '${(linear * 100 / _users).toStringAsFixed(1)}% | '
+          'dự báo mới ${(learned * 100 / _users).toStringAsFixed(1)}%',
+        );
+        expect(learned, lessThan(linear));
       }
-      // ignore: avoid_print
-      print(
-        'Ngày $day: sai số nhân đều theo ngày '
-        '${(linear * 100 / _users).toStringAsFixed(1)}% | '
-        'dự báo mới ${(learned * 100 / _users).toStringAsFixed(1)}%',
-      );
-      expect(learned, lessThan(linear));
-    }
-  });
+    });
+  }
 }

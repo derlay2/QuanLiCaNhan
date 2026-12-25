@@ -5,7 +5,8 @@ import '../utils/vietnamese_text.dart';
 ///
 /// Khoản cố định (tiền nhà, wifi) chỉ tính một lần, không nhân lên theo ngày.
 /// Phần chi hằng ngày trộn mức của tháng này với mức quen thuộc: đầu tháng ít
-/// dữ liệu thì dựa nhiều vào các tháng trước.
+/// dữ liệu thì dựa nhiều vào các tháng trước. Khoản lớn một lần (học phí, mua
+/// laptop) vẫn nằm trong tổng đã chi nhưng không kéo mức chi hằng ngày lên.
 class SpendingForecast {
   const SpendingForecast({
     required this.total,
@@ -24,6 +25,10 @@ class SpendingForecast {
 
   /// Số ngày "tin" vào mức cũ khi trộn.
   static const _priorDays = 7;
+
+  /// Khoản lớn một lần: hơn 10 lần khoản thường gặp và hơn cả tuần chi thường.
+  static const _timesTypical = 10;
+  static const _daysOfSpending = 7;
 
   static int _month(DateTime d) => d.year * 12 + d.month - 1;
 
@@ -59,9 +64,20 @@ class SpendingForecast {
     }
 
     int sum(Iterable<int> values) => values.fold(0, (a, b) => a + b);
+    final everyday = {
+      for (final key in {
+        for (final m in [thisMonth, ...months.values]) ...m.keys,
+      })
+        if (!fixed.containsKey(key))
+          key: [
+            for (final m in [thisMonth, ...months.values]) ...?m[key],
+          ],
+    };
+    final isOneOff = _oneOffTest(everyday, now.day + months.length * 30.4);
     int daily(Map<String, List<int>> month) => sum([
       for (final e in month.entries)
-        if (!fixed.containsKey(e.key)) sum(e.value),
+        if (!fixed.containsKey(e.key))
+          sum(e.value.where((amount) => !isOneOff(e.key, amount))),
     ]);
 
     final spent = sum([for (final amounts in thisMonth.values) sum(amounts)]);
@@ -82,5 +98,26 @@ class SpendingForecast {
       perDay: perDay.round(),
       upcomingFixed: upcoming,
     );
+  }
+
+  /// Hàm cho biết một khoản có phải khoản lớn một lần hay không. [everyday] là
+  /// các khoản theo tên, đã trừ khoản cố định, trong [days] ngày.
+  static bool Function(String key, int amount) _oneOffTest(
+    Map<String, List<int>> everyday,
+    double days,
+  ) {
+    final amounts = [for (final list in everyday.values) ...list]..sort();
+    if (amounts.length < 3) {
+      // Một hai khoản thì chưa biết mức chi thường ngày là bao nhiêu.
+      return (_, _) => true;
+    }
+    final typical = amounts[(amounts.length - 1) ~/ 2] * _timesTypical;
+    final perDay =
+        amounts.where((a) => a <= typical).fold(0, (a, b) => a + b) / days;
+    return (key, amount) =>
+        amount > typical &&
+        amount > perDay * _daysOfSpending &&
+        // Từ ba lần cỡ đó thì là thói quen, như đi chợ lớn mỗi tuần.
+        everyday[key]!.where((other) => other * 2 >= amount).length < 3;
   }
 }

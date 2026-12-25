@@ -48,7 +48,7 @@ Lời: "Theo dõi thói quen và chỉ số cơ thể đơn giản, để làm v
 
 [0:50–0:56] TÓM TẮT THÔNG BÁO
 Hình: màn hình tóm tắt thông báo với thông báo demo.
-Lời: "Bạn chọn app nào được phép, app gom thông báo lại. Không bật thì không đọc gì cả."
+Lời: "Bấm một nút, app gom các thông báo đang hiện lại một chỗ. Không cấp quyền thì không đọc gì cả."
 
 [0:56–1:02] TIỆN ÍCH MÀN HÌNH CHÍNH
 Hình: đặt widget ra màn hình chính, hiện việc hôm nay.
@@ -73,6 +73,8 @@ LƯU Ý KHI NÓI
 -------------
 - Không hứa AI chính xác 100%. Nói "hiểu phần lớn câu lệnh tiếng Việt".
 - Chỉ nói AI chạy trên máy khi model đã được cài. Lần đầu cần tải khoảng 1 GB.
-- Phần tóm tắt thông báo chỉ hoạt động khi người dùng tự bật quyền và chọn app.
+- Phần tóm tắt thông báo chỉ hoạt động khi người dùng tự bật quyền.
+  App KHÔNG có chỗ chọn từng ứng dụng: mỗi lần bấm nút, app lấy thông báo đang hiện của mọi ứng dụng, trừ tin
+  giống mã OTP. Đừng nói "chọn app nào được phép" khi quay.
 - Không nói đồng bộ hoàn hảo nếu chưa kiểm tra trên nhiều máy.
 - Đọc thử, bấm giờ, chỉnh cho vừa thời lượng.

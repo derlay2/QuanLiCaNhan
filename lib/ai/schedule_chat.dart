@@ -56,10 +56,17 @@ class ScheduleAction {
 }
 
 class ScheduleReply {
-  const ScheduleReply({required this.text, this.action});
+  const ScheduleReply({
+    required this.text,
+    this.action,
+    this.choices = const [],
+  });
 
   final String text;
   final ScheduleAction? action;
+
+  /// Các ý định để người dùng chọn, khi app không đủ chắc để tự đề nghị.
+  final List<String> choices;
 }
 
 /// Trợ lý trên màn hình chính: đặt lịch, dời hoặc hủy việc và tóm tắt theo khoảng
@@ -127,6 +134,8 @@ class ScheduleChat {
     // thêm lại dấu hỏi để không bị hiểu là việc cần thêm.
     final first = Personalizer.intent(question);
     if (told == 'ask' ||
+        (VietnameseWords(question).contains('có nên') &&
+            !_moneyText.hasMatch(question)) ||
         (first != null && first.label == 'ask' && first.confidence >= 0.8)) {
       question = question.endsWith('?') ? question : '$question?';
     }
@@ -151,6 +160,26 @@ class ScheduleChat {
     // vẫn trả lời bằng thông báo lỗi, không chuyển sang hỏi đáp.
     if (told == null && (command.isValid || isCommand(question))) {
       return _fromCommand(command);
+    }
+
+    // "Đừng hủy họp nhóm": mạng nơ-ron rất chắc đây là lệnh hủy, vì dữ liệu học
+    // không có câu phủ định. Luật chặn trước.
+    final kept = _looksLikeQuestion(folded) ? null : _refused(question, tasks);
+    if (kept != null) {
+      return kept;
+    }
+    final fact = _notATask(question, current);
+    if (fact != null) {
+      return ScheduleReply(text: fact);
+    }
+
+    // "Chị Lan chuyển cho mình 300k": ai đưa tiền cho ai đã rõ, không cần đoán.
+    if (!_looksLikeQuestion(folded) &&
+        ExpenseTextParser.parse(question, now: current).isReceived) {
+      final received = _money(question, current, history, looksIncome: true);
+      if (received != null) {
+        return received;
+      }
     }
 
     // Câu không theo mẫu lệnh: mạng nơ-ron đoán ý định, luật đọc chi tiết.
@@ -186,6 +215,18 @@ class ScheduleChat {
       }
     }
 
+    // "Mấy ngày nữa tới họp nhóm?" hỏi một việc, không phải xin tóm tắt.
+    if (TaskAssistant.asksCountdown(question)) {
+      final answer = TaskAssistant.answerDirectly(
+        question,
+        tasks,
+        now: current,
+      );
+      if (answer != null) {
+        return ScheduleReply(text: answer);
+      }
+    }
+
     // 3. Tóm tắt theo tuần hoặc theo số ngày tới.
     final range = _asksForSummary(folded)
         ? _summaryRange(folded, current)
@@ -204,7 +245,10 @@ class ScheduleChat {
 
     // 5. Câu không có tiền tố nhưng có thời gian rõ: đề nghị thêm việc.
     if (!_looksLikeQuestion(folded)) {
-      final parsed = VoiceTaskParser.parse(question, now: current);
+      final parsed = VoiceTaskParser.parse(
+        _afterDonePart(question, current),
+        now: current,
+      );
       if (parsed.dueDate == null && parsed.warning != null) {
         return ScheduleReply(text: _sentence(parsed.warning!));
       }
@@ -248,6 +292,172 @@ class ScheduleChat {
       return const ScheduleReply(text: _offTopic);
     }
     return const ScheduleReply(text: helpText);
+  }
+
+  static const _changeVerbs = [
+    'hủy', 'huỷ', 'dời', 'hoãn', 'lùi', 'đổi', 'chuyển', 'xóa', 'xoá', 'bỏ', //
+  ];
+  static const _negations = [
+    'đừng', 'không', 'ko', 'khỏi', 'chớ', 'chưa', 'chẳng', //
+  ];
+
+  /// Từ đệm giữa phủ định và động từ: "không cần phải hủy".
+  static const _negationFillers = [
+    'có', 'bị', 'cần', 'phải', 'muốn', 'nên', 'được', 'thể', 'định', //
+  ];
+
+  /// "bỏ quên", "chuyển khoản" không phải đổi lịch.
+  static const _notAChange = ['lỡ', 'quên', 'sót', 'khoản', 'tiền', 'ý'];
+
+  /// Câu bảo đừng hủy, đừng dời. `null` khi câu không có ý đó.
+  static ScheduleReply? _refused(String question, List<TaskModel> tasks) {
+    final words = VietnameseWords(question).words;
+    final hasMarks = hasVietnameseMarks(question);
+    // Câu có dấu thì "Huy" là tên người, không phải "hủy" gõ thiếu dấu.
+    bool isOneOf(int index, List<String> expected) =>
+        index >= 0 &&
+        index < words.length &&
+        (expected.contains(words[index]) ||
+            (!hasMarks && expected.map(foldVietnamese).contains(words[index])));
+
+    final refused = <String>[];
+    var wanted = false;
+    for (var i = 0; i < words.length; i++) {
+      if (!isOneOf(i, _changeVerbs) || isOneOf(i + 1, _notAChange)) {
+        continue;
+      }
+      var before = i - 1;
+      while (isOneOf(before, _negationFillers)) {
+        before--;
+      }
+      if (isOneOf(before, _negations)) {
+        refused.add(words[i]);
+      } else {
+        wanted = true;
+      }
+    }
+    if (refused.isEmpty) {
+      return null;
+    }
+    final matches = _namedIn(question, tasks);
+    if (matches.length != 1) {
+      // "Đừng bỏ thuốc" không nói về việc nào trong danh sách.
+      return wanted || refused.every((verb) => foldVietnamese(verb) == 'bo')
+          ? null
+          : const ScheduleReply(text: 'Được, mình không hủy hay dời việc nào.');
+    }
+    final task = matches.single;
+    if (wanted) {
+      return ScheduleReply(
+        text: 'Bạn muốn làm gì với "${task.title}"?',
+        choices: const ['move_task', 'cancel_task'],
+      );
+    }
+    final due = task.dueDate;
+    return ScheduleReply(
+      text:
+          'Được, mình giữ nguyên "${task.title}"'
+          '${due == null ? '' : ' lúc ${_formatSpan(due, task.endAt)}'}.',
+    );
+  }
+
+  static final _bodyFact = RegExp(
+    r'^(?:(?:hom nay|sang nay|minh|toi|em|hien|dang|gio|can) )*'
+    r'(?:(?:can )?nang (?:khoang |hon |gan )?\d+(?:[.,]\d+)? ?(?:ky|ki|kg|can)\b'
+    r'|cao (?:khoang |hon |gan )?(?:\d ?m ?\d{0,2}|\d{3} ?cm)\b)',
+  );
+  static const _weather = {
+    'mưa', 'nắng', 'bão', 'rét', 'lạnh', 'nóng', 'gió', 'sấm', 'giông', //
+  };
+  static const _weatherExtra = {
+    'trời', 'có', 'sẽ', 'to', 'lớn', 'nhỏ', 'phùn', 'rào', 'quá', 'lắm', //
+    'gắt', 'rồi', 'hơi', 'rất',
+  };
+
+  /// "Mình nặng 70 ký", "mai mưa" kể một điều, không phải việc cần làm.
+  static String? _notATask(String question, DateTime now) {
+    if (_bodyFact.hasMatch(foldVietnamese(question))) {
+      return 'Cân nặng và chiều cao bạn cập nhật ở màn "Lộ trình vận động" nhé, '
+          'mình chưa sửa được từ đây.';
+    }
+    // So đúng dấu, vì "mua" gõ không dấu là mua chứ không phải mưa.
+    final title = VietnameseWords(
+      VoiceTaskParser.parse(question, now: now).title,
+    ).words;
+    if (title.any(_weather.contains) &&
+        title.every((w) => _weather.contains(w) || _weatherExtra.contains(w))) {
+      return 'Câu này nói về thời tiết nên mình không thêm việc. Nếu cần mang '
+          'theo gì, bạn thử "nhắc mang ô mai 7h".';
+    }
+    return null;
+  }
+
+  static final _donePart = RegExp(
+    r'^(.+?)\s(?:xong rồi|xong|xong roi)(?:\s+(?:thì|thi))?\s+'
+    r'(?=(?:mai|mốt|sáng|sang|trưa|trua|chiều|chieu|tối|toi|hôm|hom|ngày|ngay|'
+    r'thứ|thu|tuần|tuan|chủ nhật|chu nhat|\d+\s*(?:h|giờ|gio))(?![\p{L}]))',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// "Họp nhóm xong rồi mai đi bơi": phần đầu đã xong, chỉ còn việc đi bơi. Phần
+  /// đầu có giờ riêng thì là lịch cần thêm, nên giữ cả câu.
+  static String _afterDonePart(String question, DateTime now) {
+    final done = _donePart.firstMatch(question);
+    if (done == null ||
+        VoiceTaskParser.parse(done.group(1)!, now: now).dueDate != null) {
+      return question;
+    }
+    final rest = question.substring(done.end);
+    final parsed = VoiceTaskParser.parse(rest, now: now);
+    return parsed.dueDate == null || parsed.title.trim().isEmpty
+        ? question
+        : rest;
+  }
+
+  static const _plans = [
+    'định mua', 'định đi', 'định ăn', 'định chi', 'định sắm', 'định đổi', //
+    'định đặt', 'định thuê', 'định cho', 'định tặng', 'định nâng', 'dự định',
+    'đang định', 'tính mua', 'tính đi', 'tính đổi', 'tính sắm', 'tính thuê',
+    'muốn mua', 'muốn đổi', 'muốn sắm', 'muốn thuê', 'sắp mua', 'nếu mua',
+    'có nên',
+  ];
+
+  /// "Bình định", "gia định", "máy tính mua ..." không phải dự định.
+  static const _notPlans = [
+    'chỉ định', 'gia định', 'bình định', 'cố định', 'khám định', 'nam định', //
+    'máy tính',
+  ];
+  static const _afterPriceWord = {
+    'vi', 'han', 'dinh', 'su', 'do', 'sach', 'treo', 'de', 'ke', 've', //
+    'phoi', 'cong', 'cay', 'cam',
+  };
+
+  /// "Định mua áo 300k", "giá phở giờ 60k", "lương 20tr có đủ sống không": tiền
+  /// chưa hề ra vào.
+  static bool _isPlanOrPriceQuestion(String question) {
+    final sentence = VietnameseWords(question);
+    final words = sentence.words;
+    if (sentence.containsAny(_plans) && !sentence.containsAny(_notPlans)) {
+      return true;
+    }
+    if (words.length > 1 &&
+        sentence.indexOf('giá') == 0 &&
+        !_afterPriceWord.contains(foldVietnamese(words[1]))) {
+      return true;
+    }
+    final last = VietnameseWords(words.last);
+    return last.contains('chưa') ||
+        (last.containsAny(const ['không', 'ko', 'hông']) &&
+            sentence.containsAny(const [
+              'có',
+              'được',
+              'đủ',
+              'nên',
+              'đắt',
+              'mắc',
+              'rẻ',
+            ]));
   }
 
   static const _offTopic =
@@ -359,6 +569,13 @@ class ScheduleChat {
         due.isAfter(DateTime(now.year, now.month, now.day, 23, 59))) {
       return null;
     }
+    if (!told && _isPlanOrPriceQuestion(question)) {
+      return const ScheduleReply(
+        text:
+            'Câu này giống dự định hoặc câu hỏi nên mình chưa ghi. Khi tiền đã '
+            'ra vào thật, bạn nhắn lại nhé, ví dụ "mua áo 300k".',
+      );
+    }
     if (parsed.isTransfer && !told) {
       return const ScheduleReply(
         text: 'Rút tiền chỉ là chuyển sang tiền mặt nên mình không ghi.',
@@ -373,6 +590,14 @@ class ScheduleChat {
             null) {
       return null;
     }
+    // Luật và mạng nơ-ron nghĩ khác nhau thì để người dùng chọn. Khoản ở nơi đã
+    // từng ghi thì mạng không có ý kiến, nên theo luật.
+    if (!told && !known && looksIncome != parsed.isIncome) {
+      return ScheduleReply(
+        text: '${formatMoney(amount)} này là tiền vào hay tiền ra?',
+        choices: const ['income', 'expense'],
+      );
+    }
     final categoryId =
         CategoryLearner.guess(
           parsed.note,
@@ -380,7 +605,7 @@ class ScheduleChat {
           history: history ?? ExpenseDb.getAll(),
         ) ??
         defaultCategoryId(isIncome: parsed.isIncome);
-    final reply = moneyReply(
+    return moneyReply(
       ParsedExpense(
         note: parsed.note,
         amount: amount,
@@ -390,15 +615,6 @@ class ScheduleChat {
       ),
       now: now,
     );
-    // Luật và mạng nơ-ron nghĩ khác nhau thì nói thật là chưa chắc.
-    return looksIncome == parsed.isIncome
-        ? reply
-        : ScheduleReply(
-            text:
-                '${reply.text}\nMình chưa chắc đây là thu hay chi, bạn kiểm tra '
-                'giúp nhé.',
-            action: reply.action,
-          );
   }
 
   /// Đề nghị ghi một khoản đã đủ chi tiết, cũng dùng khi người dùng đổi nhóm.
@@ -423,6 +639,19 @@ class ScheduleChat {
     );
   }
 
+  /// Các việc chưa xong có tên nằm trong câu.
+  static List<TaskModel> _namedIn(String question, List<TaskModel> tasks) {
+    final words = VietnameseWords(question);
+    return tasks
+        .where(
+          (t) =>
+              !t.isCompleted &&
+              t.title.trim().isNotEmpty &&
+              words.contains(VietnameseWords(t.title).words.join(' ')),
+        )
+        .toList();
+  }
+
   /// "Hoãn họp nhóm tới thứ sáu", "không đi bơi nữa": tìm đúng một việc có tên
   /// nằm trong câu. `null` khi không có hoặc có nhiều, để luật sau xử lý.
   static ScheduleReply? _change(
@@ -431,15 +660,7 @@ class ScheduleChat {
     DateTime now, {
     required bool isMove,
   }) {
-    final words = VietnameseWords(question);
-    final matches = tasks
-        .where(
-          (t) =>
-              !t.isCompleted &&
-              t.title.trim().isNotEmpty &&
-              words.contains(VietnameseWords(t.title).words.join(' ')),
-        )
-        .toList();
+    final matches = _namedIn(question, tasks);
     if (matches.length != 1) {
       return null;
     }

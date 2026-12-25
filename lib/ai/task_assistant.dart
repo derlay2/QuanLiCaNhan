@@ -65,7 +65,7 @@ class TaskAssistant {
       );
     }
 
-    final when = _answerWhen(question, tasks);
+    final when = _answerWhen(question, tasks, currentTime);
     if (when != null) {
       return when;
     }
@@ -145,17 +145,33 @@ class TaskAssistant {
     'nhỉ', 'cho', 'hỏi', 'biết', 'vào', 'đến', 'hạn', 'phải', 'cần', 'nay', //
     'diễn', 'ra', 'bắt', 'đầu', 'deadline',
   };
+  static const _countdownWords = {'còn', 'nhiêu', 'nữa', 'tới'};
 
-  static String? _answerWhen(String question, List<TaskModel> tasks) {
-    if (!asksWhen(question)) {
+  static final _countdownPattern = RegExp(
+    r'\bcon (?:bao nhieu|may) ngay (?:nua )?(?:den|toi|la|thi)\b|'
+    r'\b(?:bao nhieu|may) ngay nua (?:den|toi|la|thi)\b',
+  );
+
+  /// "Còn bao nhiêu ngày đến họp nhóm?".
+  static bool asksCountdown(String question) =>
+      _countdownPattern.hasMatch(foldVietnamese(question));
+
+  static String? _answerWhen(
+    String question,
+    List<TaskModel> tasks,
+    DateTime now,
+  ) {
+    final countdown = asksCountdown(question);
+    if (!countdown && !asksWhen(question)) {
       return null;
     }
     final asked = VietnameseWords(question);
+    final skipped = {..._askingWords, if (countdown) ..._countdownWords};
     final words = asked.words.where((word) {
       final isAsking =
-          _askingWords.contains(word) ||
+          skipped.contains(word) ||
           (foldVietnamese(word) == word &&
-              _askingWords.any((asking) => foldVietnamese(asking) == word));
+              skipped.any((asking) => foldVietnamese(asking) == word));
       return !isAsking;
     }).toList();
     // "Mai mấy giờ họp?" nói ngày mai, "gặp chị Mai lúc mấy giờ" là tên người.
@@ -184,9 +200,34 @@ class TaskAssistant {
           b.dueDate ?? DateTime(9999),
         ),
       );
-      return open.take(_maxRankedAnswer).map(_whenLine).join('\n');
+      return open
+          .take(_maxRankedAnswer)
+          .map(
+            (task) => countdown
+                ? '${_whenLine(task)}${_daysLeft(task, now)}'
+                : _whenLine(task),
+          )
+          .join('\n');
     }
     return null;
+  }
+
+  static String _daysLeft(TaskModel task, DateTime now) {
+    final due = task.dueDate;
+    if (due == null) {
+      return '';
+    }
+    // Tính theo UTC để đổi giờ mùa không làm lệch một ngày.
+    final days = DateTime.utc(
+      due.year,
+      due.month,
+      due.day,
+    ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+    return switch (days) {
+      0 => ' Là hôm nay.',
+      < 0 => ' Đã qua ${-days} ngày.',
+      _ => ' Tức là còn $days ngày nữa.',
+    };
   }
 
   static String _whenLine(TaskModel task) {

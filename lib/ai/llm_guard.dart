@@ -87,22 +87,28 @@ class LlmGuard {
 
   static const _spelledDigits = {
     'một': 1,
+    'mốt': 1,
     'hai': 2,
     'ba': 3,
     'bốn': 4,
+    'tư': 4,
     'năm': 5,
+    'lăm': 5,
     'sáu': 6,
     'bảy': 7,
     'tám': 8,
     'chín': 9,
-    'mười': 10,
   };
 
-  /// "ba việc", "hai công việc" -> "3 việc". Chỉ đổi khi ngay sau là danh từ
-  /// đếm được, để "năm nay", "một số" giữ nguyên.
+  static final _digit = _spelledDigits.keys.join('|');
+
+  /// "ba việc", "hai giờ", "hai mươi lăm phút" -> "3 việc", "2 giờ", "25 phút".
+  /// Chỉ đổi khi ngay sau là danh từ đếm được, để "năm nay", "một số" giữ nguyên.
   static final _spelledCount = RegExp(
-    '(?<![\\p{L}\\p{N}])(?<!thứ )(${_spelledDigits.keys.join('|')})'
-    r'(?=\s+(?:công\s+)?(?:việc|ngày|tuần|buổi|khoản|lần|phút|tiếng|người)(?!\p{L}))',
+    '(?<![\\p{L}\\p{N}])(?<!thứ )'
+    '(?:(?<tens>$_digit)\\s+mươi(?:\\s+(?<unit>$_digit))?'
+    '|(?<ten>mười)(?:\\s+(?<teen>$_digit))?|(?<single>$_digit))'
+    r'(?=\s+(?:công\s+)?(?:việc|ngày|tuần|buổi|khoản|lần|phút|tiếng|người|giờ)(?!\p{L}))',
     caseSensitive: false,
     unicode: true,
   );
@@ -110,8 +116,18 @@ class LlmGuard {
   static String _withDigits(String text) =>
       replaceSpelledMoney(text).replaceAllMapped(
         _spelledCount,
-        (match) => '${_spelledDigits[match[1]!.toLowerCase()]}',
+        (match) => '${_spelledValue(match as RegExpMatch)}',
       );
+
+  static int _spelledValue(RegExpMatch match) {
+    int of(String name) =>
+        _spelledDigits[match.namedGroup(name)?.toLowerCase()] ?? 0;
+    return of('tens') * 10 +
+        of('unit') +
+        (match.namedGroup('ten') == null ? 0 : 10) +
+        of('teen') +
+        of('single');
+  }
 
   static final _fact = RegExp(
     r'(?<![\d/])(?:'

@@ -266,8 +266,60 @@ class CategoryLearner {
     return (correct: correct, tested: items.length - from);
   }
 
-  /// Đoán danh mục: ưu tiên điều đã học từ người dùng, rồi tới mạng nơ-ron,
-  /// cuối cùng là từ khóa. Thứ tự này chọn theo số đo ở `docs/BENCHMARK.md`.
+  /// Cụm từ mà từ đầu có nghĩa khác hẳn khi đứng riêng: "thuốc lá" không phải
+  /// thuốc, "cà vạt" không phải cà. Cụm dài hơn được xét trước.
+  static const _compounds = {
+    'other_expense': ['thuốc lá', 'thuốc lào'],
+    'shopping': [
+      'thuốc trừ sâu',
+      'thuốc diệt',
+      'thuốc nhuộm',
+      'cà vạt',
+      'bàn ăn',
+      'bàn là',
+      'nồi cơm',
+      'nước lau',
+      'nước rửa',
+      'nước giặt',
+      'nước xả',
+      'nước tẩy',
+      'nước hoa',
+      'kem đánh răng',
+      'kem chống nắng',
+      'kem dưỡng',
+      'kem nền',
+    ],
+    'food': [
+      'đặt bàn ăn',
+      'nước hoa quả',
+      'kem dâu',
+      'kem que',
+      'kem ly',
+      'kem ốc quế',
+      'kem dừa',
+      'kem sữa',
+      'kem vani',
+    ],
+    'health': ['phim chụp', 'chụp phim', 'chụp x quang', 'chụp răng'],
+  };
+
+  static String? _compoundCategory(String note) {
+    final words = VietnameseWords(note);
+    String? best;
+    var length = 0;
+    for (final MapEntry(key: category, value: phrases) in _compounds.entries) {
+      for (final phrase in phrases) {
+        if (phrase.length > length && words.contains(phrase)) {
+          best = category;
+          length = phrase.length;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Đoán danh mục: ưu tiên điều đã học từ người dùng, rồi tới cụm từ dễ nhầm,
+  /// mạng nơ-ron, cuối cùng là từ khóa. Thứ tự này chọn theo số đo ở `docs/BENCHMARK.md`.
   static String? guess(
     String note, {
     required bool isIncome,
@@ -278,7 +330,9 @@ class CategoryLearner {
       return learned.categoryId;
     }
     // Mạng nơ-ron chỉ học danh mục chi, không học danh mục thu.
-    final predicted = isIncome ? null : SentenceModel.expenseCategory(note);
+    final predicted = isIncome
+        ? null
+        : _compoundCategory(note) ?? SentenceModel.expenseCategory(note);
     if (predicted != null) {
       return predicted;
     }
