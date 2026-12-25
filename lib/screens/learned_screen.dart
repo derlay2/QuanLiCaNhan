@@ -5,6 +5,7 @@ import '../ai/late_risk.dart';
 import '../ai/personal_head.dart';
 import '../ai/personal_memory.dart';
 import '../ai/routine_engine.dart';
+import '../ai/task_money.dart';
 import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../utils/expense_options.dart';
@@ -32,6 +33,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
 
   late List<Lesson> _sentences;
   late List<Lesson> _titles;
+  late List<Lesson> _noMoney;
   late SelfCheck? _check;
   late bool _usesHead;
   late int _sentenceCount;
@@ -58,6 +60,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
     _sentenceCount = sentences.length;
     _sentences = corrected(sentences);
     _titles = corrected(PersonalMemory.lessons(PersonalMemory.taskHead));
+    _noMoney = TaskMoney.silenced();
     _check = Personalizer.intentCheck();
     _usesHead = Personalizer.usesIntentHead;
     _words = CategoryLearner.learnedWords(expenses);
@@ -173,6 +176,24 @@ class _LearnedScreenState extends State<LearnedScreen> {
                   categoryFor(lesson.label).label,
                   () => PersonalMemory.removeLesson(
                     PersonalMemory.taskHead,
+                    lesson,
+                  ),
+                ),
+            ],
+          ),
+          _section(
+            'Việc app thôi hỏi ghi tiền',
+            _noMoney.isEmpty
+                ? 'Khi bạn chọn "Không ghi" ${TaskMoney.maxSkips} lần với một '
+                      'kiểu việc, app sẽ thôi hỏi và ghi lại ở đây.'
+                : 'Bấm × để app hỏi lại.',
+            [
+              for (final lesson in _noMoney)
+                _item(
+                  '"${lesson.text}"',
+                  'Đã bỏ qua ${lesson.label} lần',
+                  () => PersonalMemory.removeLesson(
+                    PersonalMemory.moneyHead,
                     lesson,
                   ),
                 ),

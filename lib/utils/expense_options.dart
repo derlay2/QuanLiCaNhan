@@ -548,7 +548,9 @@ class ExpenseTextParser {
   }
 
   static const _thousand = 'k|nghìn|nghin|ngàn|ngan';
-  static const _million = 'tr|triệu|trieu|củ|cu|m';
+
+  /// Triệu và tỷ có cùng cách viết phần lẻ: "1tr2", "2 tỷ 5".
+  static const _million = 'tr|triệu|trieu|củ|cu|m|tỷ|tỉ|ty';
   static const _dong = 'đ|d|vnd|vnđ';
 
   /// Phần lẻ viết liền luôn thuộc số tiền ("1tr25", "35k5"). Viết cách ra thì
@@ -619,6 +621,17 @@ class ExpenseTextParser {
     caseSensitive: false,
     unicode: true,
   );
+
+  /// Phải thấy rõ là tiền: "35k", "1tr2", "250.000". Số điện thoại, cân nặng hay
+  /// số phòng thì không.
+  static final _moneyText = RegExp(
+    r'(?<![\d\p{L}])(?:\d[\d.,]*\s*(?:k|nghìn|nghin|ngàn|ngan|tr\d*|triệu|trieu|củ|t[ỷỉ]\d*|đ|đồng|dong|vnd)(?![\p{L}])'
+    r'|[1-9]\d{0,2}(?:[.,]\d{3})+(?!\d)|[1-9]\d{0,4}000(?!\d))',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  static bool mentionsMoney(String text) => _moneyText.hasMatch(text);
 
   /// [isIncome] do người dùng chọn thì được dùng thay cho phần đoán.
   static ParsedExpense parse(String input, {DateTime? now, bool? isIncome}) {
@@ -784,7 +797,24 @@ class ExpenseTextParser {
     );
   }
 
+  /// "1tr 200k" là một số tiền viết làm hai phần, đơn vị nhỏ dần.
+  static bool _isOneAmount(String text, List<_Money> items) {
+    for (var i = 1; i < items.length; i++) {
+      final before = items[i - 1].match;
+      final after = items[i].match;
+      if (text.substring(before.end, items[i].start).trim().isNotEmpty ||
+          _scaleOf(_unitOf(before)) <= _scaleOf(_unitOf(after)) ||
+          _unitOf(after) == null) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static bool _isAddition(String text, List<_Money> items) {
+    if (_isOneAmount(text, items)) {
+      return true;
+    }
     if (_notAddition.hasMatch(text)) {
       return false;
     }
@@ -829,6 +859,7 @@ class ExpenseTextParser {
   static int _scaleOf(String? unit) => switch (unit?.toLowerCase()) {
     'k' || 'nghìn' || 'nghin' || 'ngàn' || 'ngan' => 1000,
     'tr' || 'triệu' || 'trieu' || 'củ' || 'cu' || 'm' => 1000000,
+    'tỷ' || 'tỉ' || 'ty' => 1000000000,
     _ => 1,
   };
 

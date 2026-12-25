@@ -256,6 +256,27 @@ quen đổi nhóm ở khoản thứ 100.
 Với người bấm lung tung, lớp riêng chỉ bật ở 0 - 3/40 người và độ chính xác không đổi đáng kể. Trên 10 câu thông
 thường, ít nhất 98% kết quả được giữ nguyên. Học 100 câu mất 66 ms trên máy tính.
 
+## 13. Xong việc thì hỏi ghi tiền (200 người dùng giả lập)
+
+Nguồn: `benchmark/task_money_benchmark_test.dart`. Đo ngày 25/12/2026. Chỉ đo trường hợp khó: tên việc **không** ghi
+số tiền, app phải tự nhận ra từ các khoản người dùng từng ghi. Tên việc, ghi chú và số tiền do người phát triển đặt
+ra, nên bảng này **không phải độ chính xác với người thật**.
+
+| Chỉ số | Kết quả |
+| --- | --- |
+| Việc có tốn tiền, app có hỏi | 71,8% (1.436/2.000) |
+| Việc không tốn tiền, app hỏi nhầm | 0% (0/8.000 lượt, trên 40 tên việc) |
+| Số tiền đoán, sai trung bình | 9,3% |
+| Số tiền đoán lệch không quá 20% | 89,1% |
+
+App bỏ sót khi tên việc khác hẳn ghi chú cũ: "Gia hạn mạng" với "Internet FPT", "Trả tiền nhà" với "Tiền trọ",
+"Trả tiền internet" với "Internet FPT". Cách ghép này so từ chứ không hiểu nghĩa. Cách ghép được chọn để ít hỏi nhầm,
+đổi lại chịu bỏ sót. Số tiền đoán là trung vị của ba lần gần nhất, tức thống kê đơn giản, không phải mạng nơ-ron.
+
+**Thử trên máy ảo Android.** `integration_test/life_links_device_test.dart` có 200 ca, chạy với kho mã hóa, mạng nơ-ron
+và giao diện thật, ngày 25/12/2026. Lượt đầu (173 ca) đạt 139. 30 ca rớt vì một cảnh báo giao diện cũ, 4 ca còn lại do
+hai lỗi của phần mới. Sau khi thêm ca và sửa, đạt 200/200. Chưa chạy trên điện thoại thật.
+
 ## Hạn chế cần nêu khi trình bày
 
 1. Mọi số liệu đo trên một máy Windows và một máy ảo. Chưa đo trên điện thoại thật.
@@ -269,6 +290,10 @@ thường, ít nhất 98% kết quả được giữ nguyên. Học 100 câu m�
 
 ```powershell
 flutter test benchmark/personal_benchmark_test.dart -r expanded
+```
+
+```powershell
+flutter test benchmark/task_money_benchmark_test.dart
 ```
 
 ```powershell

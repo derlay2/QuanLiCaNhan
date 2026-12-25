@@ -2,6 +2,7 @@ import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
+import '../utils/task_options.dart';
 import 'suggestion.dart';
 
 /// Thực hiện hành động của một gợi ý khi người dùng bấm "Áp dụng".
@@ -18,6 +19,14 @@ Future<void> applySuggestionAction(SuggestionAction action) async {
         date: DateTime.now(),
         note: action.note,
       );
+    case AddBillTaskAction(:final title, :final dueDate):
+      await LocalDb.createTask(
+        title: title,
+        dueDate: dueDate,
+        categoryId: 'personal',
+        recurrenceType: TaskRecurrence.monthly.index,
+      );
+      LocalDb.notifyExternalChange();
     case SetRecurrenceAction(:final taskId, :final recurrence):
       await LocalDb.updateTask(id: taskId, recurrenceType: recurrence);
       LocalDb.notifyExternalChange();

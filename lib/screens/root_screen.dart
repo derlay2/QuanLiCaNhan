@@ -21,7 +21,11 @@ class _RootScreenState extends State<RootScreen> {
       // Giữ trạng thái từng tab (vị trí cuộn, bộ lọc...) khi chuyển qua lại.
       body: IndexedStack(
         index: _index,
-        children: const [HomeScreen(), FocusScreen(), FinanceScreen()],
+        children: [
+          HomeScreen(onOpenFinance: () => setState(() => _index = 2)),
+          const FocusScreen(),
+          const FinanceScreen(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,

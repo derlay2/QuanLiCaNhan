@@ -19,6 +19,10 @@ ma hoa AES-256) va dong bo qua Firebase khi dang nhap.
   ngon ngu duoc tai ve mot lan khi can (can mang lan dau).
 - Tu hoc tren may tu lan nguoi dung sua: cach noi voi tro ly, danh muc, khung gio
   quen. Xem va xoa o Cai dat > "App da hoc gi ve ban".
+- The "Hom nay" o trang chinh gom viec con lai, so tien con nen chi, buoi tap va
+  viec de tre nhat.
+- Xong viec co ton tien thi hoi ghi khoan chi, doan so tien tu cac lan truoc.
+  Khoan tra hang thang duoc de nghi tao viec nhac. App khong tu ghi khoan nao.
 - Luu title/snippet tu thong bao Gmail tren Android va xem digest 7 ngay tren may.
 - Len lich thong bao va bao thuc cho cong viec quan trong (Android).
 
@@ -69,6 +73,12 @@ Xem thiet bi dang ket noi: `flutter devices`.
 ```bash
 flutter analyze
 flutter test
+```
+
+200 ca thu tren may ao Android (kho ma hoa va giao dien that):
+
+```bash
+flutter test integration_test/life_links_device_test.dart -d emulator-5554
 ```
 
 Kiem tra Firestore Rules va Storage Rules tren emulator (can Java 21, Node va

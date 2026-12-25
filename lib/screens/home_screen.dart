@@ -4,9 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../ai/day_planner.dart';
+import '../ai/late_risk.dart';
+import '../ai/life_data.dart';
+import '../ai/personal_memory.dart';
+import '../ai/task_money.dart';
+import '../ai/today_overview.dart';
 import '../database/expense_db.dart';
 import '../theme/app_theme.dart';
 import '../database/local_db.dart';
+import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
 import '../services/home_widget_service.dart';
@@ -15,16 +21,18 @@ import '../services/gmail_notification_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 import '../services/vietnamese_tts.dart';
+import '../utils/expense_options.dart';
 import '../utils/vietnamese_text.dart';
 import '../widgets/deadline_import_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
 import '../services/focus_timer_controller.dart';
-import '../widgets/daily_progress_card.dart';
 import '../services/habit_repository.dart';
 import '../widgets/habit_tracker_card.dart';
 import '../widgets/home/home_widgets.dart';
 import '../widgets/home/week_calendar.dart';
+import '../widgets/record_expense_sheet.dart';
 import '../widgets/task_card.dart';
+import '../widgets/today_card.dart';
 import 'add_task_screen.dart';
 import 'health_plan_screen.dart';
 import 'settings_screen.dart';
@@ -36,7 +44,10 @@ enum _DeadlineFilter { all, today, upcoming, overdue, noDeadline }
 enum _TaskSort { deadline, priority, newest, oldest }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({this.onOpenFinance, super.key});
+
+  /// Chuyển sang tab Chi tiêu, do khung chính quyết định.
+  final VoidCallback? onOpenFinance;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -186,6 +197,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     LocalDb.externalChanges.removeListener(_reloadTasks);
+    ExpenseDb.changes.removeListener(_refreshToday);
+    _lifecycle.dispose();
     HomeWidgetService.pendingRoute.removeListener(_handleWidgetRoute);
     _searchController.dispose();
     _tts.dispose();
@@ -214,6 +227,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     // Tải lại khi có công việc được đồng bộ từ máy khác.
     LocalDb.externalChanges.addListener(_reloadTasks);
+    ExpenseDb.changes.addListener(_refreshToday);
+    // Mở lại app sang ngày mới thì "hôm nay" cũng phải đổi.
+    _lifecycle = AppLifecycleListener(onResume: _reloadTasks);
     // Tắt "Không làm phiền" nếu lần trước app bị đóng khi đang tập trung.
     unawaited(FocusTimerController.instance.restoreDndIfStale());
     _reloadTasks();
@@ -294,7 +310,72 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     setState(() {
       _tasks = tasks;
+      _today = _computeToday();
     });
+  }
+
+  late final AppLifecycleListener _lifecycle;
+  late TodayOverview _today = _computeToday();
+  LateRiskModel? _lateModel;
+  Object? _lateModelKey;
+
+  void _refreshToday() {
+    if (mounted) {
+      setState(() => _today = _computeToday());
+    }
+  }
+
+  TodayOverview _computeToday() {
+    final data = LifeData.load(_tasks);
+    // Học lại mô hình trễ hạn khá tốn, nên chỉ làm khi sang ngày, khi có thêm 5
+    // việc đã xong, hoặc khi người dùng bảo app học lại.
+    final key = (
+      DateUtils.dateOnly(data.now),
+      _tasks.where((task) => task.isCompleted).length ~/ 5,
+      PersonalMemory.forgottenAt(PersonalMemory.lateTopic),
+    );
+    if (key != _lateModelKey) {
+      _lateModelKey = key;
+      _lateModel = LateRiskModel.train(_tasks, data.now);
+    }
+    return TodayOverview.of(data, lateModel: _lateModel);
+  }
+
+  Future<void> _openHealth() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const HealthPlanScreen()));
+    if (mounted) {
+      await _reloadTasks();
+    }
+  }
+
+  /// Việc vừa xong có tốn tiền thì hỏi ghi luôn. Trả về khoản đã ghi.
+  Future<ExpenseModel?> _offerExpense(TaskModel task) async {
+    if (!SettingsService.smartSuggestions) {
+      return null;
+    }
+    final offer = TaskMoney.suggest(task, history: ExpenseDb.getAll());
+    if (offer == null) {
+      return null;
+    }
+    final answer = await showRecordExpenseSheet(context, offer);
+    final money = answer.money;
+    if (money == null) {
+      if (answer.declined) {
+        await TaskMoney.answered(task.title, recorded: false);
+      }
+      return null;
+    }
+    final saved = await ExpenseDb.add(
+      amount: money.amount!,
+      isIncome: money.isIncome,
+      categoryId: money.categoryId!,
+      date: DateTime.now(),
+      note: money.note,
+    );
+    await TaskMoney.answered(task.title, recorded: true);
+    return saved;
   }
 
   Future<void> _goToAddTask() async {
@@ -326,6 +407,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     // Chỉ thông báo khi đánh dấu hoàn thành. Hoàn tác gọi lại đúng thao tác đó.
     HapticFeedback.lightImpact();
+    final expense = await _offerExpense(task);
+    if (!mounted) {
+      return;
+    }
+    final recorded = expense == null
+        ? ''
+        : ', đã ghi ${expense.isIncome ? 'thu' : 'chi'} '
+              '${formatMoney(expense.amount)}';
     final todayAllDone =
         _todayTasks.isNotEmpty && _todayTasks.every((t) => t.isCompleted);
     ScaffoldMessenger.of(context)
@@ -334,14 +423,17 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(
           content: Text(
             todayAllDone
-                ? 'Xong hết việc hôm nay, giỏi lắm!'
-                : 'Đã hoàn thành “${task.title}”',
+                ? 'Xong hết việc hôm nay, giỏi lắm!$recorded'
+                : 'Đã hoàn thành “${task.title}”$recorded',
           ),
           persist: false,
           action: SnackBarAction(
             label: 'Hoàn tác',
             onPressed: () async {
               await LocalDb.toggleCompleted(task.id);
+              if (expense != null) {
+                await ExpenseDb.delete(expense.id);
+              }
               await _reloadTasks();
             },
           ),
@@ -1002,11 +1094,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 }
                 if (value == 'health' && context.mounted) {
-                  await Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const HealthPlanScreen(),
-                    ),
-                  );
+                  await _openHealth();
                 }
               },
               itemBuilder: (context) {
@@ -1079,9 +1167,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  DailyProgressCard(
-                    done: _todayTasks.where((t) => t.isCompleted).length,
-                    total: _todayTasks.length,
+                  TodayCard(
+                    overview: _today,
+                    onOpenTasks: () => setState(() => _taskPanelOpen = true),
+                    onOpenFinance: () => widget.onOpenFinance?.call(),
+                    onOpenHealth: _openHealth,
+                    onOpenTask: _goToEditTask,
                   ),
                   const SizedBox(height: 14),
                   HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),

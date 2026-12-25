@@ -3,6 +3,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'secure_boxes.dart';
 import '../models/expense_model.dart';
+import '../utils/new_id.dart';
 import '../utils/sync_clock.dart';
 
 /// Kho thu chi trên máy (Hive), tách riêng theo tài khoản giống [LocalDb].
@@ -107,7 +108,7 @@ class ExpenseDb {
   }) async {
     final now = DateTime.now();
     final expense = ExpenseModel(
-      id: 'e${now.microsecondsSinceEpoch}',
+      id: 'e${newId()}',
       amount: amount,
       isIncome: isIncome,
       categoryId: categoryId,

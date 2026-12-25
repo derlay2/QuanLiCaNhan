@@ -12,6 +12,7 @@ import '../services/habit_repository.dart';
 import '../services/home_widget_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
+import '../utils/new_id.dart';
 import '../utils/priority_algorithm.dart';
 import '../utils/sync_clock.dart';
 import '../utils/task_options.dart';
@@ -292,7 +293,7 @@ class LocalDb {
   }) async {
     final now = DateTime.now();
     final task = TaskModel(
-      id: id ?? now.microsecondsSinceEpoch.toString(),
+      id: id ?? '${newId()}',
       title: title.trim(),
       createdAt: now,
       dueDate: dueDate,

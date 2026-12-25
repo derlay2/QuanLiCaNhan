@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../ai/category_learner.dart';
 import '../ai/habit_engine.dart';
 import '../database/expense_db.dart';
+import '../database/local_db.dart';
 import '../models/expense_model.dart';
 import '../services/settings_service.dart';
 import '../theme/app_theme.dart';
@@ -242,7 +243,8 @@ class _FinanceScreenState extends State<FinanceScreen> {
     );
     if (result != null) {
       await SettingsService.setMonthlyBudget(result);
-      _reload();
+      // Báo cho cả thẻ "Hôm nay" ở trang chính.
+      ExpenseDb.notifyExternalChange();
     }
   }
 
@@ -286,6 +288,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
             suggestions: HabitEngine.financeSuggestions(
               HabitInput(
                 now: DateTime.now(),
+                tasks: LocalDb.getTasksSnapshot(),
                 expenses: ExpenseDb.getAll(),
                 monthlyBudget: SettingsService.monthlyBudget,
               ),

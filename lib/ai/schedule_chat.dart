@@ -136,7 +136,7 @@ class ScheduleChat {
     final first = Personalizer.intent(question);
     if (told == 'ask' ||
         (VietnameseWords(question).contains('có nên') &&
-            !_moneyText.hasMatch(question)) ||
+            !ExpenseTextParser.mentionsMoney(question)) ||
         (first != null && first.label == 'ask' && first.confidence >= 0.8)) {
       question = question.endsWith('?') ? question : '$question?';
     }
@@ -536,15 +536,6 @@ class ScheduleChat {
     );
   }
 
-  /// Phải thấy rõ là tiền: "35k", "1tr2", "250.000". Số điện thoại, cân nặng hay
-  /// số phòng thì không.
-  static final _moneyText = RegExp(
-    r'(?<![\d\p{L}])(?:\d[\d.,]*\s*(?:k|nghìn|nghin|ngàn|ngan|tr\d*|triệu|trieu|củ|đ|đồng|dong|vnd)(?![\p{L}])'
-    r'|[1-9]\d{0,2}(?:[.,]\d{3})+(?!\d)|[1-9]\d{0,4}000(?!\d))',
-    caseSensitive: false,
-    unicode: true,
-  );
-
   /// "Sáng nay cà phê 35k". `null` khi không có số tiền, hoặc khi câu nói về
   /// ngày sắp tới: "mai đóng tiền điện 500k" là việc cần làm, chưa phải đã chi.
   static ScheduleReply? _money(
@@ -563,7 +554,7 @@ class ScheduleChat {
     final amount = parsed.amount;
     if (amount == null ||
         amount <= 0 ||
-        !_moneyText.hasMatch(question) ||
+        !ExpenseTextParser.mentionsMoney(question) ||
         foldVietnamese(question).contains('ngan sach')) {
       return null;
     }

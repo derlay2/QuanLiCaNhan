@@ -5,6 +5,7 @@ enum SuggestionType {
   setBudget,
   categorySpike,
   recurringExpense,
+  billReminder,
   recurringTask,
   reminderLead,
   lateCategory,
@@ -34,6 +35,13 @@ class AddExpenseAction extends SuggestionAction {
   final String categoryId;
   final String note;
   final bool isIncome;
+}
+
+/// Tạo việc nhắc trả một khoản, lặp hằng tháng.
+class AddBillTaskAction extends SuggestionAction {
+  const AddBillTaskAction({required this.title, required this.dueDate});
+  final String title;
+  final DateTime dueDate;
 }
 
 class SetRecurrenceAction extends SuggestionAction {

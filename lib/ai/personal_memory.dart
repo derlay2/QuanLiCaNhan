@@ -29,6 +29,9 @@ class PersonalMemory {
 
   static const intentHead = 'intent';
   static const taskHead = 'task';
+
+  /// Số lần người dùng không muốn ghi tiền cho một kiểu việc.
+  static const moneyHead = 'money';
   static const _maxPerHead = 200;
   static const _maxLength = 200;
 

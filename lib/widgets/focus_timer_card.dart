@@ -160,60 +160,64 @@ class _FocusTimerCardState extends State<FocusTimerCard> {
                   color: AppTheme.mutedText(context),
                 ),
               ),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: EdgeInsets.zero,
-                title: Text(
-                  'Cài đặt',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.ink(context),
+              // Thẻ có nền riêng; thiếu Material thì bấm không thấy hiệu ứng.
+              Material(
+                type: MaterialType.transparency,
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  title: Text(
+                    'Cài đặt',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink(context),
+                    ),
                   ),
+                  children: [
+                    _chipRow(
+                      context,
+                      label: 'Làm việc (phút)',
+                      options: FocusTimerCard._workOptions,
+                      selected: SettingsService.focusWorkMinutes,
+                      onSelected: _setWork,
+                    ),
+                    const SizedBox(height: 8),
+                    _chipRow(
+                      context,
+                      label: 'Nghỉ (phút)',
+                      options: FocusTimerCard._restOptions,
+                      selected: SettingsService.focusRestMinutes,
+                      onSelected: _setRest,
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Chặn thông báo khi làm việc'),
+                      subtitle: Text(
+                        blockOn && !_hasDndAccess
+                            ? 'Cần cấp quyền Không làm phiền để chặn thông báo.'
+                            : 'Bật chế độ Không làm phiền trong pha làm việc.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.mutedText(context),
+                        ),
+                      ),
+                      value: blockOn,
+                      onChanged: _setBlockNotifications,
+                    ),
+                    if (blockOn && !_hasDndAccess)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            await _controller.openDndAccessSettings();
+                            await _refreshDndAccess();
+                          },
+                          child: const Text('Cấp quyền Không làm phiền'),
+                        ),
+                      ),
+                  ],
                 ),
-                children: [
-                  _chipRow(
-                    context,
-                    label: 'Làm việc (phút)',
-                    options: FocusTimerCard._workOptions,
-                    selected: SettingsService.focusWorkMinutes,
-                    onSelected: _setWork,
-                  ),
-                  const SizedBox(height: 8),
-                  _chipRow(
-                    context,
-                    label: 'Nghỉ (phút)',
-                    options: FocusTimerCard._restOptions,
-                    selected: SettingsService.focusRestMinutes,
-                    onSelected: _setRest,
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Chặn thông báo khi làm việc'),
-                    subtitle: Text(
-                      blockOn && !_hasDndAccess
-                          ? 'Cần cấp quyền Không làm phiền để chặn thông báo.'
-                          : 'Bật chế độ Không làm phiền trong pha làm việc.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.mutedText(context),
-                      ),
-                    ),
-                    value: blockOn,
-                    onChanged: _setBlockNotifications,
-                  ),
-                  if (blockOn && !_hasDndAccess)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          await _controller.openDndAccessSettings();
-                          await _refreshDndAccess();
-                        },
-                        child: const Text('Cấp quyền Không làm phiền'),
-                      ),
-                    ),
-                ],
               ),
             ],
           ),

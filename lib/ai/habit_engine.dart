@@ -4,10 +4,12 @@ import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
+import '../utils/vietnamese_text.dart';
 import 'late_risk.dart';
 import 'routine_engine.dart';
 import 'spending_forecast.dart';
 import 'suggestion.dart';
+import 'task_money.dart';
 
 /// Dữ liệu đầu vào cho [HabitEngine].
 class HabitInput {
@@ -60,6 +62,7 @@ class HabitEngine {
     ?_setBudget(input),
     ?_categorySpike(input),
     ..._recurringExpenses(input),
+    ..._billReminders(input),
   ];
 
   // --- Chi tiêu --------------------------------------------------------------
@@ -267,6 +270,97 @@ class HabitEngine {
     return result;
   }
 
+  static final _monthInNote = RegExp(
+    r'\s*(?:tháng|thang|t)\s*\d{1,2}(?:/\d{2,4})?',
+    caseSensitive: false,
+  );
+  static const _payVerbs = ['đóng', 'trả', 'nộp', 'mua', 'nạp', 'thanh toán'];
+
+  /// "Tiền trọ tháng 11" -> "Đóng tiền trọ".
+  static String _billTitle(String note) {
+    final name = note.replaceAll(_monthInNote, '').trim();
+    final words = VietnameseWords(name);
+    if (_payVerbs.any((verb) => words.indexOf(verb) == 0)) {
+      return name;
+    }
+    return words.indexOf('tiền') == 0
+        ? 'Đóng ${name[0].toLowerCase()}${name.substring(1)}'
+        : 'Trả $name';
+  }
+
+  /// Khoản tháng nào cũng trả một lần mà chưa có việc nhắc.
+  static List<Suggestion> _billReminders(HabitInput input) {
+    final now = input.now;
+    final current = _monthIndex(now);
+    final bills = <(Set<String>, List<ExpenseModel>)>[];
+    for (final e in _spending(input)) {
+      final topic = TaskMoney.topic(e.note);
+      if (topic.isEmpty ||
+          _monthIndex(e.date) < current - 3 ||
+          _monthIndex(e.date) > current) {
+        continue;
+      }
+      final known = bills.where((b) => TaskMoney.sameTopic(b.$1, topic));
+      if (known.isEmpty) {
+        bills.add((topic, [e]));
+      } else {
+        known.first.$2.add(e);
+      }
+    }
+
+    final result = <Suggestion>[];
+    for (final (topic, items) in bills) {
+      final perMonth = <int, int>{};
+      for (final e in items) {
+        perMonth.update(_monthIndex(e.date), (v) => v + 1, ifAbsent: () => 1);
+      }
+      final everyMonth = [
+        1,
+        2,
+        3,
+      ].every((back) => perMonth[current - back] == 1);
+      final hasTask = input.tasks.any(
+        (task) =>
+            !task.isCompleted &&
+            TaskMoney.sameTopic(TaskMoney.topic(task.title), topic),
+      );
+      if (!everyMonth || hasTask) {
+        continue;
+      }
+      final days = items.map((e) => e.date.day).toList()..sort();
+      final day = days[days.length ~/ 2];
+      final paid = perMonth.containsKey(current);
+      DateTime dueIn(int year, int month) {
+        final last = DateTime(year, month + 1, 0).day;
+        return DateTime(year, month, day > last ? last : day, 9);
+      }
+
+      final thisMonth = dueIn(now.year, now.month);
+      final due = paid || !thisMonth.isAfter(now)
+          ? dueIn(now.year, now.month + 1)
+          : thisMonth;
+      final latest = items.reduce((a, b) => a.date.isAfter(b.date) ? a : b);
+      final title = _billTitle(latest.note);
+      result.add(
+        Suggestion(
+          id: 'bill_task:${(topic.toList()..sort()).join(' ')}',
+          type: SuggestionType.billReminder,
+          title: 'Nhắc "$title" mỗi tháng?',
+          message:
+              'Ba tháng nay bạn đều trả khoản này khoảng ngày $day. App tạo '
+              'việc lặp hằng tháng, bắt đầu ${due.day}/${due.month}. Làm xong '
+              'thì app hỏi ghi khoản chi luôn.',
+          icon: Icons.notification_add_rounded,
+          color: expenseCategoryFor(latest.categoryId).color,
+          weight: 0.65,
+          action: AddBillTaskAction(title: title, dueDate: due),
+          actionLabel: 'Tạo việc nhắc',
+        ),
+      );
+    }
+    return result;
+  }
+
   // --- Công việc -------------------------------------------------------------
 
   /// Việc đã hoàn thành có hạn chót, mới nhất trước.
@@ -331,7 +425,8 @@ class HabitEngine {
       for (final task in input.tasks)
         if (task.dueDate case final due?
             when due.isAfter(now) && due.difference(now).inDays < 7)
-          if (model.riskOf(task) case final risk? when risk.probability >= 0.6)
+          if (model.riskOf(task) case final risk?
+              when risk.probability >= LateRiskModel.warnFrom)
             (task, risk),
     ]..sort((a, b) => b.$2.probability.compareTo(a.$2.probability));
     return [

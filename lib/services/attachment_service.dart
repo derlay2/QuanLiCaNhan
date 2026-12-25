@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/task_model.dart';
+import '../utils/new_id.dart';
 
 /// Tệp vừa chọn: các bản sao đã lưu và tên những tệp bị từ chối vì quá lớn.
 class PickedAttachments {
@@ -64,7 +65,7 @@ class AttachmentService {
     for (final file in picked) {
       final target = File(
         '${directory.path}${Platform.pathSeparator}'
-        '${DateTime.now().microsecondsSinceEpoch}_${file.name}',
+        '${newId()}_${file.name}',
       );
       final sink = target.openWrite();
       await sink.addStream(file.readAsByteStream());

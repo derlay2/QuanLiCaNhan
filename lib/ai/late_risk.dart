@@ -17,6 +17,9 @@ class LateRiskModel {
   LateRiskModel._(this._weights, this._samples, this._busy, this.check);
 
   static const minSamples = 24;
+
+  /// Từ mức này thì đáng nhắc người dùng.
+  static const warnFrom = 0.6;
   static const _minPerClass = 6;
   static const _maxSamples = 400;
 

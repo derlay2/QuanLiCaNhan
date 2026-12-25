@@ -12,6 +12,9 @@ class SpendingForecast {
     required this.total,
     required this.perDay,
     required this.upcomingFixed,
+    required this.spent,
+    required this.everydayToday,
+    required this.daysLeft,
   });
 
   /// Tổng chi dự báo tới cuối tháng, gồm cả phần đã chi.
@@ -23,12 +26,29 @@ class SpendingForecast {
   /// Khoản cố định quen thuộc mà tháng này chưa thấy.
   final int upcomingFixed;
 
+  /// Đã chi trong tháng, tính cả hôm nay.
+  final int spent;
+
+  /// Phần chi thường ngày của hôm nay, không tính tiền trọ hay học phí.
+  final int everydayToday;
+
+  /// Số ngày còn lại của tháng, tính cả hôm nay.
+  final int daysLeft;
+
+  /// Còn nên chi bao nhiêu hôm nay để cả tháng không vượt [budget]: chia đều
+  /// phần còn lại sau khi chừa khoản cố định chưa trả. Âm là đã chi quá.
+  int leftToday(int budget) {
+    final available = budget - spent - upcomingFixed + everydayToday;
+    return (available / daysLeft).floor() - everydayToday;
+  }
+
   /// Số ngày "tin" vào mức cũ khi trộn.
   static const _priorDays = 7;
 
   /// Khoản lớn một lần: hơn 10 lần khoản thường gặp và hơn cả tuần chi thường.
   static const _timesTypical = 10;
   static const _daysOfSpending = 7;
+  static const _minSamples = 3;
 
   static int _month(DateTime d) => d.year * 12 + d.month - 1;
 
@@ -93,10 +113,27 @@ class SpendingForecast {
       for (final e in fixed.entries)
         if (!thisMonth.containsKey(e.key)) e.value,
     ]);
+    // Người mới có một hai khoản thì chưa biết khoản nào là lớn bất thường, nên
+    // mọi khoản hôm nay đều tính vào phần đã chi.
+    final knowsTypical =
+        everyday.values.fold(0, (n, amounts) => n + amounts.length) >=
+        _minSamples;
+    final everydayToday = sum([
+      for (final e in expenses)
+        if (!e.isIncome &&
+            _month(e.date) == current &&
+            e.date.day == now.day &&
+            !fixed.containsKey(_key(e)) &&
+            !(knowsTypical && isOneOff(_key(e), e.amount)))
+          e.amount,
+    ]);
     return SpendingForecast(
       total: (spent + upcoming + perDay * (daysInMonth - now.day)).round(),
       perDay: perDay.round(),
       upcomingFixed: upcoming,
+      spent: spent,
+      everydayToday: everydayToday,
+      daysLeft: daysInMonth - now.day + 1,
     );
   }
 
@@ -107,7 +144,7 @@ class SpendingForecast {
     double days,
   ) {
     final amounts = [for (final list in everyday.values) ...list]..sort();
-    if (amounts.length < 3) {
+    if (amounts.length < _minSamples) {
       // Một hai khoản thì chưa biết mức chi thường ngày là bao nhiêu.
       return (_, _) => true;
     }

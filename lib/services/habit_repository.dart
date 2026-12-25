@@ -3,6 +3,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../database/secure_boxes.dart';
 import '../database/user_scoped_box.dart';
+import '../utils/new_id.dart';
 import 'habit_streak.dart';
 
 /// Một thói quen lặp lại hằng ngày. Tách biệt với công việc đột xuất.
@@ -51,7 +52,7 @@ class HabitRepository {
   static Future<void> add(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
-    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final id = '${newId()}';
     await _box.put(id, {'name': trimmed, 'days': <String>[]});
     _publish();
   }
