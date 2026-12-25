@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import '../utils/app_log.dart';
 
 class GmailNotification {
   const GmailNotification({
@@ -7,6 +10,7 @@ class GmailNotification {
     required this.body,
     required this.receivedAt,
     required this.packageName,
+    this.appName = '',
   });
 
   final String id;
@@ -14,6 +18,9 @@ class GmailNotification {
   final String body;
   final DateTime receivedAt;
   final String packageName;
+
+  /// Tên ứng dụng do Android cung cấp, rỗng nếu không biết.
+  final String appName;
 
   factory GmailNotification.fromMap(Map<dynamic, dynamic> map) {
     return GmailNotification(
@@ -24,35 +31,56 @@ class GmailNotification {
         (map['receivedAt'] as num?)?.toInt() ?? 0,
       ),
       packageName: map['packageName'] as String? ?? '',
+      appName: map['appName'] as String? ?? '',
     );
   }
 }
 
-/// Ứng dụng có thể được theo dõi thông báo. Chỉ các app được bật mới được lưu.
+/// Ứng dụng đã gửi thông báo, dùng để lọc danh sách đang xem.
 class NotificationSource {
   const NotificationSource(this.packageName, this.label);
 
   final String packageName;
   final String label;
 
-  static const gmail = NotificationSource('com.google.android.gm', 'Gmail');
+  static const _knownLabels = {
+    'com.google.android.gm': 'Gmail',
+    'com.zing.zalo': 'Zalo',
+    'com.google.android.apps.messaging': 'Tin nhắn',
+    'com.facebook.orca': 'Messenger',
+    'com.microsoft.office.outlook': 'Outlook',
+  };
 
-  static const all = [
-    gmail,
-    NotificationSource('com.zing.zalo', 'Zalo'),
-    NotificationSource('com.google.android.apps.messaging', 'Tin nhắn'),
-    NotificationSource('com.facebook.orca', 'Messenger'),
-    NotificationSource('com.microsoft.office.outlook', 'Outlook'),
-  ];
+  static String labelOf(GmailNotification item) =>
+      _knownLabels[item.packageName] ??
+      (item.appName.isEmpty ? item.packageName : item.appName);
 
-  static String labelFor(String packageName) {
-    for (final source in all) {
-      if (source.packageName == packageName) {
-        return source.label;
-      }
+  /// Các ứng dụng có mặt trong [items], theo thứ tự xuất hiện.
+  static List<NotificationSource> of(Iterable<GmailNotification> items) {
+    final labels = <String, String>{};
+    for (final item in items) {
+      labels.putIfAbsent(item.packageName, () => labelOf(item));
     }
-    return packageName;
+    return [
+      for (final MapEntry(:key, :value) in labels.entries)
+        NotificationSource(key, value),
+    ];
   }
+}
+
+/// Kết quả một lần quét thanh thông báo.
+class NotificationScan {
+  const NotificationScan({
+    required this.saved,
+    required this.apps,
+    required this.skippedOtp,
+  });
+
+  final int saved;
+  final int apps;
+
+  /// Số thông báo bị bỏ qua vì trông giống mã OTP.
+  final int skippedOtp;
 }
 
 class GmailNotificationService {
@@ -75,42 +103,43 @@ class GmailNotificationService {
     await _channel.invokeMethod<void>('openNotificationAccessSettings');
   }
 
-  /// Các app đang được phép lưu thông báo.
-  static Future<Set<String>> getWatchedPackages() async {
-    final result = await _channel.invokeListMethod<String>(
-      'getWatchedPackages',
+  /// Lấy mọi thông báo đang hiện trên thanh thông báo, của tất cả ứng dụng. Đây là
+  /// lúc duy nhất app đọc thông báo. Trả về `null` nếu Android chưa kết nối.
+  static Future<NotificationScan?> scan() async {
+    final result = await _channel.invokeMapMethod<String, int>(
+      'scanNotifications',
     );
-    return {...?result};
+    if (result == null) {
+      return null;
+    }
+    return NotificationScan(
+      saved: result['saved'] ?? 0,
+      apps: result['apps'] ?? 0,
+      skippedOtp: result['skippedOtp'] ?? 0,
+    );
   }
 
-  /// Quét lại thông báo đang hiện trên thanh thông báo. Trả về số đã quét, `-1` nếu chưa kết nối.
-  static Future<int> rescan() async {
-    return await _channel.invokeMethod<int>('rescanNotifications') ?? -1;
-  }
-
-  /// Lấy mọi thông báo đang hiện từ mọi app. Trả về số đã lấy, `-1` nếu chưa kết nối.
-  static Future<int> rescanAll() async {
-    return await _channel.invokeMethod<int>('rescanAllNotifications') ?? -1;
-  }
-
-  static Future<void> setWatchedPackages(Set<String> packages) async {
-    await _channel.invokeMethod<void>('setWatchedPackages', {
-      'packages': packages.toList(),
-    });
-  }
-
-  /// Thông báo đã lưu của các app đang được theo dõi. Thông báo cũ của app
-  /// vừa bị tắt sẽ không hiện ra.
+  /// Thông báo đã lưu từ các lần quét trước.
   static Future<List<GmailNotification>> getNotifications() async {
-    final watched = await getWatchedPackages();
     final result = await _channel.invokeListMethod<dynamic>(
       'getGmailNotifications',
     );
     return (result ?? const [])
         .whereType<Map<dynamic, dynamic>>()
         .map(GmailNotification.fromMap)
-        .where((notification) => watched.contains(notification.packageName))
         .toList();
+  }
+
+  /// Đăng xuất: xóa thông báo đã lưu để người dùng sau trên máy không đọc được.
+  static Future<void> clearOnSignOut() async {
+    if (!isSupported || defaultTargetPlatform != TargetPlatform.android) {
+      return;
+    }
+    try {
+      await clearNotifications();
+    } catch (error, stackTrace) {
+      AppLog.error('GmailNotificationService.clear', error, stackTrace);
+    }
   }
 
   static Future<void> clearNotifications() async {

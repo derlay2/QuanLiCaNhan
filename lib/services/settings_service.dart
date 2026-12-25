@@ -5,6 +5,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import '../ai/health_coach.dart';
 import '../database/secure_boxes.dart';
+import '../database/user_scoped_box.dart';
 import 'home_widget_service.dart';
 
 class SettingsService {
@@ -34,6 +35,26 @@ class SettingsService {
   static const _focusBlockNotificationsKey = 'focus_block_notifications';
   static const _focusDndActiveKey = 'focus_dnd_active';
 
+  /// Ngân sách và hồ sơ sức khỏe là dữ liệu của người, không phải của máy, nên
+  /// nằm trong box riêng theo tài khoản. Chúng chưa được đồng bộ lên mạng, vì
+  /// vậy đăng xuất chỉ đóng box lại chứ không xóa.
+  static const _personalKeys = [
+    _monthlyBudgetKey,
+    _healthHeightCmKey,
+    _healthWeightKgKey,
+    _healthAgeKey,
+    _healthGenderKey,
+    _healthGoalKey,
+    _healthLevelKey,
+    _healthDaysPerWeekKey,
+    _healthSessionMinutesKey,
+    _healthEquipmentKey,
+    _healthMovementLimitKey,
+  ];
+  static final _personal = UserScopedBox('personal');
+
+  static Box<dynamic>? get _personalBox => _personal.box;
+
   /// `true` khi người dùng chọn dùng ứng dụng không cần tài khoản.
   static final ValueNotifier<bool> guestMode = ValueNotifier(false);
 
@@ -45,6 +66,16 @@ class SettingsService {
     }
     guestMode.value =
         (_box.get(_guestModeKey, defaultValue: false) as bool?) ?? false;
+  }
+
+  /// Chuyển ngân sách và hồ sơ sức khỏe sang của [userId] (`null` là khách).
+  static Future<void> switchUser(String? userId) async {
+    await _personal.switchUser(
+      userId,
+      legacy: _box,
+      legacyKeys: _personalKeys,
+      canClaimLegacy: userId != null || guestMode.value,
+    );
   }
 
   static int get reminderMinutes =>
@@ -74,10 +105,10 @@ class SettingsService {
 
   /// Ngân sách chi tiêu mỗi tháng (đồng). 0 là chưa đặt.
   static int get monthlyBudget =>
-      (_box.get(_monthlyBudgetKey, defaultValue: 0) as int?) ?? 0;
+      (_personalBox?.get(_monthlyBudgetKey) as int?) ?? 0;
 
   static Future<void> setMonthlyBudget(int amount) async {
-    await _box.put(_monthlyBudgetKey, amount);
+    await _personalBox?.put(_monthlyBudgetKey, amount);
     unawaited(HomeWidgetService.requestRefresh());
   }
 
@@ -90,10 +121,14 @@ class SettingsService {
   }
 
   static HealthProfile? get healthProfile {
-    final height = (_box.get(_healthHeightCmKey) as num?)?.toDouble();
-    final weight = (_box.get(_healthWeightKgKey) as num?)?.toDouble();
-    final age = _box.get(_healthAgeKey) as int?;
-    final genderId = _box.get(_healthGenderKey) as String?;
+    final box = _personalBox;
+    if (box == null) {
+      return null;
+    }
+    final height = (box.get(_healthHeightCmKey) as num?)?.toDouble();
+    final weight = (box.get(_healthWeightKgKey) as num?)?.toDouble();
+    final age = box.get(_healthAgeKey) as int?;
+    final genderId = box.get(_healthGenderKey) as String?;
     if (height == null || weight == null || age == null || genderId == null) {
       return null;
     }
@@ -109,54 +144,52 @@ class SettingsService {
       gender: gender,
       goal: _enumValue(
         FitnessGoal.values,
-        _box.get(_healthGoalKey) as String?,
+        box.get(_healthGoalKey) as String?,
         FitnessGoal.general,
       ),
       level: _enumValue(
         FitnessLevel.values,
-        _box.get(_healthLevelKey) as String?,
+        box.get(_healthLevelKey) as String?,
         FitnessLevel.beginner,
       ),
-      daysPerWeek: (_box.get(_healthDaysPerWeekKey) as int?) ?? 3,
-      sessionMinutes: (_box.get(_healthSessionMinutesKey) as int?) ?? 30,
+      daysPerWeek: (box.get(_healthDaysPerWeekKey) as int?) ?? 3,
+      sessionMinutes: (box.get(_healthSessionMinutesKey) as int?) ?? 30,
       equipment: _enumValue(
         ExerciseEquipment.values,
-        _box.get(_healthEquipmentKey) as String?,
+        box.get(_healthEquipmentKey) as String?,
         ExerciseEquipment.none,
       ),
       movementLimit: _enumValue(
         MovementLimit.values,
-        _box.get(_healthMovementLimitKey) as String?,
+        box.get(_healthMovementLimitKey) as String?,
         MovementLimit.none,
       ),
     );
   }
 
   static Future<void> saveHealthProfile(HealthProfile profile) async {
-    await _box.put(_healthHeightCmKey, profile.heightCm);
-    await _box.put(_healthWeightKgKey, profile.weightKg);
-    await _box.put(_healthAgeKey, profile.age);
-    await _box.put(_healthGenderKey, profile.gender.name);
-    await _box.put(_healthGoalKey, profile.goal.name);
-    await _box.put(_healthLevelKey, profile.level.name);
-    await _box.put(_healthDaysPerWeekKey, profile.daysPerWeek);
-    await _box.put(_healthSessionMinutesKey, profile.sessionMinutes);
-    await _box.put(_healthEquipmentKey, profile.equipment.name);
-    await _box.put(_healthMovementLimitKey, profile.movementLimit.name);
+    await _personalBox?.put(_healthHeightCmKey, profile.heightCm);
+    await _personalBox?.put(_healthWeightKgKey, profile.weightKg);
+    await _personalBox?.put(_healthAgeKey, profile.age);
+    await _personalBox?.put(_healthGenderKey, profile.gender.name);
+    await _personalBox?.put(_healthGoalKey, profile.goal.name);
+    await _personalBox?.put(_healthLevelKey, profile.level.name);
+    await _personalBox?.put(_healthDaysPerWeekKey, profile.daysPerWeek);
+    await _personalBox?.put(_healthSessionMinutesKey, profile.sessionMinutes);
+    await _personalBox?.put(_healthEquipmentKey, profile.equipment.name);
+    await _personalBox?.put(
+      _healthMovementLimitKey,
+      profile.movementLimit.name,
+    );
     unawaited(HomeWidgetService.requestRefresh());
   }
 
   static Future<void> clearHealthProfile() async {
-    await _box.delete(_healthHeightCmKey);
-    await _box.delete(_healthWeightKgKey);
-    await _box.delete(_healthAgeKey);
-    await _box.delete(_healthGenderKey);
-    await _box.delete(_healthGoalKey);
-    await _box.delete(_healthLevelKey);
-    await _box.delete(_healthDaysPerWeekKey);
-    await _box.delete(_healthSessionMinutesKey);
-    await _box.delete(_healthEquipmentKey);
-    await _box.delete(_healthMovementLimitKey);
+    for (final key in _personalKeys) {
+      if (key != _monthlyBudgetKey) {
+        await _personalBox?.delete(key);
+      }
+    }
     unawaited(HomeWidgetService.requestRefresh());
   }
 
@@ -177,7 +210,20 @@ class SettingsService {
 
   static Future<void> setAppLockEnabled(bool enabled) async {
     await _box.put(_appLockKey, enabled);
+    unawaited(HomeWidgetService.requestRefresh());
   }
+
+  /// Mã SHA-256 của tệp model đã kiểm tra xong, để không tính lại mỗi lần mở app.
+  static String? get verifiedModelSha256 =>
+      _box.get('verified_model_sha256') as String?;
+
+  /// Địa chỉ đã dùng để tải model đang có trên máy.
+  static String? get modelUrl => _box.get('model_url') as String?;
+
+  static Future<void> setModelUrl(String value) => _box.put('model_url', value);
+
+  static Future<void> setVerifiedModelSha256(String value) =>
+      _box.put('verified_model_sha256', value);
 
   static Future<void> setGuestMode(bool enabled) async {
     await _box.put(_guestModeKey, enabled);

@@ -31,7 +31,9 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   static String _userNamespace = 'guest';
 
-  static const AndroidNotificationDetails _androidDetails =
+  /// Bật khóa ứng dụng thì ẩn nội dung trên màn hình khóa (Android ẩn khi người
+  /// dùng chọn không hiện nội dung nhạy cảm trong cài đặt máy).
+  static AndroidNotificationDetails get _androidDetails =>
       AndroidNotificationDetails(
         'task_deadlines_v2',
         'Nhắc hạn công việc',
@@ -41,8 +43,10 @@ class NotificationService {
         playSound: true,
         enableVibration: true,
         category: AndroidNotificationCategory.reminder,
-        visibility: NotificationVisibility.public,
-        actions: [
+        visibility: SettingsService.appLockEnabled
+            ? NotificationVisibility.private
+            : NotificationVisibility.public,
+        actions: const [
           AndroidNotificationAction(
             completeTaskActionId,
             'Hoàn thành',
@@ -58,10 +62,8 @@ class NotificationService {
         presentSound: true,
       );
 
-  static const NotificationDetails _notificationDetails = NotificationDetails(
-    android: _androidDetails,
-    iOS: _iosDetails,
-  );
+  static NotificationDetails get _notificationDetails =>
+      NotificationDetails(android: _androidDetails, iOS: _iosDetails);
 
   static bool _isAlarmTask(TaskModel task) =>
       task.useAlarm ?? SettingsService.isAlarmPriority(task.priorityLevel);
@@ -211,9 +213,9 @@ class NotificationService {
     _userNamespace = userId ?? 'guest';
   }
 
-  static Future<void> cancelAll() async {
+  static Future<void> cancelAll({bool keepSnoozed = false}) async {
     await _plugin.cancelAll();
-    await AlarmService.cancelAll();
+    await AlarmService.cancelAll(keepSnoozed: keepSnoozed);
   }
 
   /// Đặt lại nhắc việc cho công việc. Lỗi của hệ thống thông báo chỉ được ghi
@@ -227,7 +229,13 @@ class NotificationService {
   }
 
   static Future<void> _scheduleForTask(TaskModel task) async {
-    await cancelForTask(task.id);
+    // Việc đã đến hạn mà người dùng bấm báo lại: giữ báo thức đang hoãn.
+    final keepSnoozed =
+        SettingsService.notificationsEnabled &&
+        !task.isCompleted &&
+        _isAlarmTask(task) &&
+        (task.dueDate?.isBefore(DateTime.now()) ?? false);
+    await _cancelForTask(task.id, keepSnoozed: keepSnoozed);
     if (!SettingsService.notificationsEnabled ||
         task.isCompleted ||
         task.dueDate == null) {
@@ -304,11 +312,17 @@ class NotificationService {
     }
   }
 
-  static Future<void> _cancelForTask(String taskId) async {
+  static Future<void> _cancelForTask(
+    String taskId, {
+    bool keepSnoozed = false,
+  }) async {
     await _plugin.cancel(_notificationId(taskId, 1));
     await _plugin.cancel(_notificationId(taskId, 2));
     await _plugin.cancel(_notificationId(taskId, 3));
-    await AlarmService.cancel(_notificationId(taskId, 2));
+    await AlarmService.cancel(
+      _notificationId(taskId, 2),
+      keepSnoozed: keepSnoozed,
+    );
   }
 
   /// Payload mang theo người dùng và việc, để isolate nền tính đúng mã thông báo.
@@ -344,6 +358,10 @@ class NotificationService {
       await _plugin.cancel(_notificationId(taskId, 1));
       await _plugin.cancel(_notificationId(taskId, 2));
       await _plugin.cancel(_notificationId(taskId, 3));
+      // Isolate nền chưa chạy main() nên phải tự khởi tạo gói báo thức. Dùng
+      // stop chứ không cancel: việc đã xong thì chuông cũng phải tắt.
+      await AlarmService.init();
+      await AlarmService.stop(_notificationId(taskId, 2));
     } catch (error, stackTrace) {
       AppLog.error('NotificationService.recordCompletion', error, stackTrace);
     } finally {
@@ -352,14 +370,15 @@ class NotificationService {
   }
 
   /// Áp dụng các yêu cầu hoàn thành đã ghi. Yêu cầu của tài khoản khác được
-  /// giữ lại cho lần đăng nhập sau.
-  static Future<void> processPendingCompletions() async {
+  /// giữ lại cho lần đăng nhập sau. Trả về `true` nếu có việc vừa đổi.
+  static Future<bool> processPendingCompletions() async {
     final file = await _pendingFile();
     if (!await file.exists()) {
-      return;
+      return false;
     }
     final lines = (await file.readAsLines()).where((l) => l.isNotEmpty);
     final remaining = <String>[];
+    var changed = false;
     for (final line in lines) {
       final separator = line.indexOf('|');
       if (separator <= 0) {
@@ -374,12 +393,14 @@ class NotificationService {
       final task = LocalDb.getTask(taskId);
       if (task != null && !task.isCompleted) {
         await LocalDb.toggleCompleted(taskId);
+        changed = true;
       }
     }
     await file.writeAsString(
       remaining.isEmpty ? '' : '${remaining.join('\n')}\n',
       flush: true,
     );
+    return changed;
   }
 
   static Future<void> _onForegroundResponse(
@@ -400,7 +421,9 @@ class NotificationService {
   /// Áp dụng yêu cầu hoàn thành đang chờ, lỗi chỉ được ghi log.
   static Future<void> applyPendingCompletions() async {
     try {
-      await processPendingCompletions();
+      if (await processPendingCompletions()) {
+        LocalDb.notifyExternalChange();
+      }
     } catch (error, stackTrace) {
       AppLog.error('NotificationService.applyPending', error, stackTrace);
     }

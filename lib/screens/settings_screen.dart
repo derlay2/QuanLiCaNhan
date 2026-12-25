@@ -103,7 +103,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     await SettingsService.setAppLockEnabled(enabled);
+    if (!mounted) {
+      return;
+    }
     setState(() => _appLock = enabled);
+    // Thông báo đã hẹn trước đó phải đổi theo chế độ hiện trên màn hình khóa.
+    await _saveAndReschedule();
   }
 
   Future<void> _changeAlarmForImportant(bool enabled) async {
@@ -392,6 +397,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Khóa ứng dụng'),
               subtitle: const Text(
                 'Yêu cầu vân tay hoặc mã khóa máy mỗi khi mở lại app. '
+                'Widget chỉ hiện số việc, không hiện nội dung. '
                 'Mặc định tắt.',
               ),
               secondary: const Icon(Icons.lock_outline_rounded),

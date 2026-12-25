@@ -1,6 +1,7 @@
 import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../utils/backup_codec.dart';
+import '../utils/sync_clock.dart';
 
 /// Kết quả khôi phục: số mục được ghi vào và số mục giữ nguyên.
 class RestoreResult {
@@ -21,6 +22,10 @@ class RestoreResult {
 ///
 /// Khôi phục là gộp theo `id`: mục chưa có trên máy được thêm, mục đã có chỉ
 /// bị ghi đè khi bản sao lưu có `updatedAt` mới hơn. Không xóa gì trên máy.
+///
+/// Khôi phục là một thay đổi mới của người dùng, nên bản ghi nhận mốc thời gian
+/// hiện tại. Giữ mốc cũ thì lệnh xóa trước đó trên máy chủ sẽ thắng và mục vừa
+/// khôi phục lại biến mất.
 class BackupService {
   BackupService._();
 
@@ -49,6 +54,7 @@ class BackupService {
       }
       // Tệp sao lưu không có tệp đính kèm: giữ nguyên tệp của bản đang có.
       task.attachmentMetadataAvailable = false;
+      task.updatedAt = SyncClock.next(task.id, task.updatedAt);
       await LocalDb.putFromRemote(task);
       LocalDb.onTaskChanged?.call(task);
       tasksRestored++;
@@ -68,6 +74,7 @@ class BackupService {
         expensesKept++;
         continue;
       }
+      expense.updatedAt = SyncClock.next(expense.id, expense.updatedAt);
       await ExpenseDb.putFromRemote(expense);
       ExpenseDb.onChanged?.call(expense);
       expensesRestored++;

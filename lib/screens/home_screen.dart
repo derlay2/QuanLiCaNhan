@@ -11,9 +11,11 @@ import '../models/task_model.dart';
 import '../services/attachment_service.dart';
 import '../services/home_widget_service.dart';
 import '../services/auth_service.dart';
+import '../services/gmail_notification_service.dart';
 import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 import '../services/vietnamese_tts.dart';
+import '../utils/vietnamese_text.dart';
 import '../widgets/deadline_import_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
 import '../services/focus_timer_controller.dart';
@@ -57,10 +59,10 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _freeMinutes;
 
   List<TaskModel> get _visibleTasks {
-    final searchText = _searchController.text.trim().toLowerCase();
+    final searchText = foldVietnamese(_searchController.text);
     final visibleTasks = _tasks.where((task) {
       final matchesSearch =
-          searchText.isEmpty || task.title.toLowerCase().contains(searchText);
+          searchText.isEmpty || foldVietnamese(task.title).contains(searchText);
       final matchesStatus = switch (_selectedFilter) {
         1 => !task.isCompleted,
         2 => task.isCompleted,
@@ -215,8 +217,6 @@ class _HomeScreenState extends State<HomeScreen> {
     // Tắt "Không làm phiền" nếu lần trước app bị đóng khi đang tập trung.
     unawaited(FocusTimerController.instance.restoreDndIfStale());
     _reloadTasks();
-    // Chip lửa trên trang chính cần dữ liệu thói quen, nên nạp sẵn ở đây.
-    HabitRepository.init();
     // Nút trên widget có thể mở app: xử lý khi app đang chạy và khi mới khởi động.
     HomeWidgetService.pendingRoute.addListener(_handleWidgetRoute);
     HomeWidgetService.takeLaunchRoute().then((route) {
@@ -268,6 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
         LocalDb.wipeOnSwitch(uid);
         ExpenseDb.wipeOnSwitch(uid);
       }
+      await GmailNotificationService.clearOnSignOut();
       await AuthService.signOut();
     }
   }
@@ -588,6 +589,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? () => update(() {
                                 _deadlineFilter = _DeadlineFilter.all;
                                 _taskSort = _TaskSort.deadline;
+                                _freeMinutes = null;
                               })
                             : null,
                         child: const Text('Đặt lại'),

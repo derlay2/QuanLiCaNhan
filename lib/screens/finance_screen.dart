@@ -85,12 +85,49 @@ class _FinanceScreenState extends State<FinanceScreen> {
     }
   }
 
+  /// Người dùng tự chọn thu hoặc chi cho câu đang nhập; `null` là để app đoán.
+  bool? _quickIsIncome;
+
+  /// Cho thấy app hiểu câu nhập thế nào, và cho đổi thu/chi trước khi ghi.
+  Widget _buildQuickPreview() {
+    final parsed = ExpenseTextParser.parse(
+      _quickController.text,
+      isIncome: _quickIsIncome,
+    );
+    final amount = parsed.amount;
+    if (amount == null) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          for (final isIncome in const [false, true]) ...[
+            ChoiceChip(
+              label: Text(isIncome ? 'Thu' : 'Chi'),
+              selected: parsed.isIncome == isIncome,
+              onSelected: (_) => setState(() => _quickIsIncome = isIncome),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Expanded(
+            child: Text(
+              formatMoney(amount),
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _quickAdd() async {
     final text = _quickController.text.trim();
     if (text.isEmpty) {
       return;
     }
-    final parsed = ExpenseTextParser.parse(text);
+    final parsed = ExpenseTextParser.parse(text, isIncome: _quickIsIncome);
     if (parsed.amount == null) {
       _showMessage('Không thấy số tiền. Thử "cà phê 35k" hoặc "lương 15tr".');
       return;
@@ -112,6 +149,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       note: parsed.note,
     );
     _quickController.clear();
+    _quickIsIncome = null;
     if (!mounted) {
       return;
     }
@@ -394,9 +432,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
   }
 
   Widget _buildQuickField() {
-    return TextField(
+    final field = TextField(
       controller: _quickController,
       textInputAction: TextInputAction.done,
+      onChanged: (text) => setState(() {
+        if (text.trim().isEmpty) {
+          _quickIsIncome = null;
+        }
+      }),
       onSubmitted: (_) => _quickAdd(),
       decoration: InputDecoration(
         hintText: 'Cà phê 35k, lương 15tr...',
@@ -413,6 +456,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
           borderSide: BorderSide.none,
         ),
       ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [field, _buildQuickPreview()],
     );
   }
 

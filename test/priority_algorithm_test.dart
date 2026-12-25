@@ -63,6 +63,51 @@ void main() {
     }
   });
 
+  test('chu "ngay" trong ten viec khong tu dong thanh viec khan', () {
+    // "ngày" (mỗi ngày, hằng ngày) không phải dấu hiệu khẩn; không được cộng 30 điểm.
+    const plainTitles = [
+      'Đọc sách mỗi ngày',
+      'Tập thể dục hằng ngày',
+      'Việc ngày mai',
+    ];
+
+    for (final title in plainTitles) {
+      final task = TaskModel(
+        id: title,
+        title: title,
+        createdAt: DateTime.now(),
+      );
+
+      expect(
+        PriorityAlgorithm.calculatePriority(task),
+        0,
+        reason: 'Chữ "ngày" bị nhầm thành từ khóa khẩn trong: $title',
+      );
+    }
+  });
+
+  test('tu khoa co phu dinh truoc do khong lam viec thanh khan', () {
+    const notUrgentTitles = [
+      'Việc không gấp',
+      'Chưa khẩn',
+      'Không cần làm ngay',
+    ];
+
+    for (final title in notUrgentTitles) {
+      final task = TaskModel(
+        id: title,
+        title: title,
+        createdAt: DateTime.now(),
+      );
+
+      expect(
+        PriorityAlgorithm.calculatePriority(task),
+        0,
+        reason: 'Bị coi là khẩn dù có phủ định: $title',
+      );
+    }
+  });
+
   test('khong cong diem cho tu khoa ngoai tieng Viet', () {
     final task = TaskModel(
       id: 'english-title',

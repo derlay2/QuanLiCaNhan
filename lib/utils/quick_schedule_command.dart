@@ -9,6 +9,8 @@ class QuickScheduleCommand {
     required this.action,
     this.title,
     this.dueDate,
+    this.endAt,
+    this.warning,
     this.candidates = const [],
     this.error,
   });
@@ -16,6 +18,10 @@ class QuickScheduleCommand {
   final QuickScheduleAction action;
   final String? title;
   final DateTime? dueDate;
+  final DateTime? endAt;
+
+  /// Phần thời gian chưa hiểu được, để báo người dùng trước khi xác nhận.
+  final String? warning;
   final List<TaskModel> candidates;
   final String? error;
 
@@ -61,6 +67,8 @@ class QuickScheduleCommandParser {
         action: QuickScheduleAction.add,
         title: parsed.title,
         dueDate: parsed.dueDate,
+        endAt: parsed.endAt,
+        warning: parsed.warning,
       );
     }
 
@@ -68,13 +76,17 @@ class QuickScheduleCommandParser {
     if (moveMatch != null) {
       final destination = VoiceTaskParser.parse(moveMatch.group(2)!, now: now);
       if (destination.dueDate == null) {
-        return _invalid('Chưa nhận ra ngày/giờ mới cần chuyển tới.');
+        return _invalid(
+          destination.warning ?? 'Chưa nhận ra ngày/giờ mới cần chuyển tới.',
+        );
       }
       return _matchTasks(
         action: QuickScheduleAction.move,
         source: moveMatch.group(1)!,
         tasks: tasks,
         dueDate: destination.dueDate,
+        endAt: destination.endAt,
+        warning: destination.warning,
       );
     }
 
@@ -97,6 +109,8 @@ class QuickScheduleCommandParser {
     required String source,
     required List<TaskModel> tasks,
     DateTime? dueDate,
+    DateTime? endAt,
+    String? warning,
   }) {
     final normalizedSource = _fold(source);
     final matches = tasks.where((task) {
@@ -113,6 +127,8 @@ class QuickScheduleCommandParser {
     return QuickScheduleCommand(
       action: action,
       dueDate: dueDate,
+      endAt: endAt,
+      warning: warning,
       candidates: matches,
     );
   }

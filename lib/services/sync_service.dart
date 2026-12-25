@@ -8,200 +8,52 @@ import '../database/local_db.dart';
 import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import 'attachment_service.dart';
+import 'collection_sync.dart';
 
-enum SyncStatus {
-  /// Chưa đăng nhập: chỉ lưu trên máy.
-  localOnly,
+export 'collection_sync.dart' show SyncStatus;
 
-  /// Đang chờ mạng hoặc còn thay đổi chưa gửi lên.
-  pending,
-  synced,
-  error,
-}
-
-/// Đồng bộ một loại dữ liệu giữa Hive và một collection Firestore.
-class _CollectionSync<T> {
-  _CollectionSync({
-    required this.name,
-    required this.currentUserId,
-    required this.allLocal,
-    required this.getLocal,
-    required this.idOf,
-    required this.updatedAtOf,
-    required this.toMap,
-    required this.fromMap,
-    this.prepareForPush,
-    required this.putFromRemote,
-    required this.deleteFromRemote,
-    required this.notifyChanged,
-    required this.onStatusChanged,
-  });
+/// `users/{uid}/{name}` trên Firestore.
+class _FirestoreCollection implements RemoteCollection {
+  const _FirestoreCollection(this.name);
 
   final String name;
-  final String? Function() currentUserId;
-  final List<T> Function() allLocal;
-  final T? Function(String id) getLocal;
-  final String Function(T item) idOf;
-  final DateTime Function(T item) updatedAtOf;
-  final Map<String, dynamic> Function(T item) toMap;
-  final T Function(String id, Map<String, dynamic> data) fromMap;
-  final Future<void> Function(T item)? prepareForPush;
-  final Future<void> Function(T item) putFromRemote;
-  final Future<void> Function(String id) deleteFromRemote;
-  final void Function() notifyChanged;
-  final void Function() onStatusChanged;
-
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _subscription;
-  String? _userId;
-  bool _reconciled = false;
-  SyncStatus status = SyncStatus.localOnly;
-  String? lastError;
 
   CollectionReference<Map<String, dynamic>> _collection(String uid) =>
       FirebaseFirestore.instance.collection('users').doc(uid).collection(name);
 
-  void start(String userId) {
-    _userId = userId;
-    _setStatus(SyncStatus.pending);
-    _subscription = _collection(userId)
-        .snapshots(includeMetadataChanges: true)
-        .listen(
-          (snapshot) => _onSnapshot(userId, snapshot),
-          onError: _reportError,
-        );
-  }
-
-  Future<void> stop() async {
-    await _subscription?.cancel();
-    _subscription = null;
-    _userId = null;
-    _reconciled = false;
-    lastError = null;
-    status = SyncStatus.localOnly;
-  }
-
-  Future<void> _onSnapshot(
-    String userId,
-    QuerySnapshot<Map<String, dynamic>> snapshot,
-  ) async {
-    // Bỏ qua kết quả đến muộn của tài khoản đã đăng xuất.
-    if (userId != _userId || currentUserId() != userId) {
-      return;
-    }
-
-    var changed = false;
-    for (final change in snapshot.docChanges) {
-      changed |= await _applyRemote(change.doc);
-    }
-
-    // Lần đầu nhận dữ liệu thật từ máy chủ: gửi lên những gì máy này có mà
-    // máy chủ chưa có hoặc cũ hơn. Không làm với dữ liệu từ bộ nhớ đệm vì nó
-    // có thể thiếu thay đổi mới trên máy chủ.
-    if (!snapshot.metadata.isFromCache && !_reconciled) {
-      _reconciled = true;
-      final remote = {for (final doc in snapshot.docs) doc.id: doc.data()};
-      for (final item in allLocal()) {
-        final remoteData = remote[idOf(item)];
-        final remoteUpdated = SyncService._dateFrom(remoteData?['updatedAt']);
-        if (remoteData == null || updatedAtOf(item).isAfter(remoteUpdated!)) {
-          await push(item);
-        }
-      }
-    }
-
-    if (changed) {
-      notifyChanged();
-    }
-
-    _setStatus(
-      snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites
-          ? SyncStatus.pending
-          : SyncStatus.synced,
-    );
-  }
-
-  /// Áp dụng một bản ghi từ Firestore vào máy nếu nó mới hơn. Trả về `true`
-  /// khi dữ liệu trên máy thay đổi.
-  Future<bool> _applyRemote(DocumentSnapshot<Map<String, dynamic>> doc) async {
-    final data = doc.data();
-    if (data == null) {
-      return false;
-    }
-
-    final remoteUpdated =
-        SyncService._dateFrom(data['updatedAt']) ?? DateTime(1970);
-    final local = getLocal(doc.id);
-    if (local != null && !remoteUpdated.isAfter(updatedAtOf(local))) {
-      return false;
-    }
-
-    if (data['deleted'] == true) {
-      if (local == null) {
-        return false;
-      }
-      await AttachmentService.deleteRemoteFiles(
-        local is TaskModel ? local.attachmentStoragePaths : const <String>[],
+  @override
+  Stream<RemoteSnapshot> watch(String userId) => _collection(userId)
+      .snapshots(includeMetadataChanges: true)
+      .map(
+        (snapshot) => RemoteSnapshot(
+          changes: {
+            for (final change in snapshot.docChanges)
+              change.doc.id: ?change.doc.data(),
+          },
+          docs: {for (final doc in snapshot.docs) doc.id: doc.data()},
+          isFromCache: snapshot.metadata.isFromCache,
+          hasPendingWrites: snapshot.metadata.hasPendingWrites,
+        ),
       );
-      await deleteFromRemote(doc.id);
-      return true;
-    }
 
-    await putFromRemote(fromMap(doc.id, data));
-    return true;
-  }
-
-  Future<void> push(T item) async {
-    final uid = _userId;
-    if (uid == null) {
-      return;
-    }
-    _setStatus(SyncStatus.pending);
+  @override
+  Future<void> set(String userId, String id, RemoteData data) async {
     try {
-      await prepareForPush?.call(item);
-      await _collection(uid).doc(idOf(item)).set(toMap(item));
-    } catch (error) {
-      _reportError(error);
-    }
-  }
-
-  Future<void> pushDeletion(
-    String id, {
-    List<String> attachmentStoragePaths = const <String>[],
-  }) async {
-    final uid = _userId;
-    if (uid == null) {
-      return;
-    }
-    _setStatus(SyncStatus.pending);
-    if (attachmentStoragePaths.isNotEmpty) {
-      try {
-        await AttachmentService.deleteRemoteFiles(attachmentStoragePaths);
-      } catch (error) {
-        _reportError(error);
+      await _collection(userId).doc(id).set(data);
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') {
+        throw RemoteWriteDenied(error.message ?? error.code);
       }
-    }
-    // Giữ lại "bia mộ" để máy khác cũng xóa bản ghi này.
-    try {
-      await _collection(uid).doc(id).set({
-        'deleted': true,
-        'updatedAt': DateTime.now().millisecondsSinceEpoch,
-      });
-    } catch (error) {
-      _reportError(error);
+      rethrow;
     }
   }
 
-  void _reportError(Object error) {
-    lastError = error is FirebaseException
-        ? '${error.code}: ${error.message}'
-        : '$error';
-    debugPrint('Sync error ($name): $lastError');
-    _setStatus(SyncStatus.error);
-  }
-
-  void _setStatus(SyncStatus value) {
-    status = value;
-    onStatusChanged();
+  @override
+  Future<RemoteData?> get(String userId, String id) async {
+    final doc = await _collection(
+      userId,
+    ).doc(id).get(const GetOptions(source: Source.server));
+    return doc.data();
   }
 }
 
@@ -221,8 +73,9 @@ class SyncService {
   static String? get lastError =>
       _collections.map((c) => c.lastError).nonNulls.firstOrNull;
 
-  static final _tasks = _CollectionSync<TaskModel>(
+  static final _tasks = CollectionSync<TaskModel>(
     name: 'tasks',
+    remote: const _FirestoreCollection('tasks'),
     currentUserId: () => LocalDb.currentUserId,
     allLocal: LocalDb.getTasksSnapshot,
     getLocal: LocalDb.getTask,
@@ -230,20 +83,19 @@ class SyncService {
     updatedAtOf: (task) => task.updatedAt ?? task.createdAt,
     toMap: taskToMap,
     fromMap: taskFromMap,
-    prepareForPush: (task) async {
-      final userId = LocalDb.currentUserId;
-      if (userId != null) {
-        await AttachmentService.uploadPending(task, userId);
-      }
-    },
+    dateFrom: _dateFrom,
+    hasPendingFiles: AttachmentService.hasPendingUpload,
+    uploadFiles: _uploadTaskFiles,
+    deleteFile: AttachmentService.deleteRemoteFile,
     putFromRemote: LocalDb.putFromRemote,
     deleteFromRemote: LocalDb.deleteFromRemote,
     notifyChanged: LocalDb.notifyExternalChange,
     onStatusChanged: _updateStatus,
   );
 
-  static final _expenses = _CollectionSync<ExpenseModel>(
+  static final _expenses = CollectionSync<ExpenseModel>(
     name: 'expenses',
+    remote: const _FirestoreCollection('expenses'),
     currentUserId: () => ExpenseDb.currentUserId,
     allLocal: ExpenseDb.getAll,
     getLocal: ExpenseDb.get,
@@ -251,13 +103,33 @@ class SyncService {
     updatedAtOf: (expense) => expense.updatedAt ?? expense.createdAt,
     toMap: expenseToMap,
     fromMap: expenseFromMap,
+    dateFrom: _dateFrom,
     putFromRemote: ExpenseDb.putFromRemote,
     deleteFromRemote: ExpenseDb.deleteFromRemote,
     notifyChanged: ExpenseDb.notifyExternalChange,
     onStatusChanged: _updateStatus,
   );
 
-  static List<_CollectionSync<Object?>> get _collections => [_tasks, _expenses];
+  /// Tải các tệp chưa có trên máy chủ rồi gắn đường dẫn vào bản mới nhất của
+  /// công việc (người dùng có thể đã sửa nó trong lúc chờ tải).
+  static Future<FileUploadResult<TaskModel>> _uploadTaskFiles(
+    String id,
+    String userId,
+  ) async {
+    final task = LocalDb.getTask(id);
+    if (task == null) {
+      return const FileUploadResult();
+    }
+    final result = await AttachmentService.uploadPending(task, userId);
+    return FileUploadResult(
+      updated: result.uploaded.isEmpty || LocalDb.currentUserId != userId
+          ? null
+          : await LocalDb.attachUploadedFiles(id, result.uploaded),
+      error: result.error,
+    );
+  }
+
+  static List<CollectionSync<Object?>> get _collections => [_tasks, _expenses];
 
   static bool _running = false;
 
@@ -269,10 +141,12 @@ class SyncService {
 
     _running = true;
     LocalDb.onTaskChanged = (task) => unawaited(_tasks.push(task));
-    LocalDb.onTaskDeleted = (id, paths) =>
-        unawaited(_tasks.pushDeletion(id, attachmentStoragePaths: paths));
+    LocalDb.onTaskDeleted = (id, paths, deletedAt) => unawaited(
+      _tasks.pushDeletion(id, deletedAt: deletedAt, filePaths: paths),
+    );
     ExpenseDb.onChanged = (expense) => unawaited(_expenses.push(expense));
-    ExpenseDb.onDeleted = (id) => unawaited(_expenses.pushDeletion(id));
+    ExpenseDb.onDeleted = (id, deletedAt) =>
+        unawaited(_expenses.pushDeletion(id, deletedAt: deletedAt));
     _tasks.start(userId);
     _expenses.start(userId);
   }
@@ -350,7 +224,11 @@ class SyncService {
     'completedAt': _millis(task.completedAt),
     'note': task.note,
     'attachmentMetadataVersion': 1,
-    'attachmentStoragePaths': task.attachmentStoragePaths,
+    // Tệp chưa tải lên chưa có đường dẫn; máy khác không dùng được mục trống.
+    'attachmentStoragePaths': [
+      for (final path in task.attachmentStoragePaths)
+        if (path.isNotEmpty) path,
+    ],
     'subtasks': [
       for (final subtask in task.subtasks)
         {'title': subtask.title, 'isDone': subtask.isDone},

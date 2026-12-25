@@ -40,12 +40,13 @@ Future<void> main() async {
   await NotificationService.init();
   await AlarmService.init();
   await LocalDb.init(userId: AuthService.currentUser?.uid);
-  unawaited(NotificationService.applyPendingCompletions());
   HomeWidgetService.init();
   // Widget đọc công việc, chi tiêu, ngân sách và hồ sơ sức khỏe. Khi bất kỳ
   // dữ liệu nào đổi, bản chụp được dựng lại từ cùng một nguồn.
-  HomeWidgetService.snapshotBuilder = () =>
-      HomeWidgetSnapshot.fromData(LifeData.load(LocalDb.getAllTasks()));
+  HomeWidgetService.snapshotBuilder = () => HomeWidgetSnapshot.fromData(
+    LifeData.load(LocalDb.getAllTasks()),
+    hideDetails: SettingsService.appLockEnabled,
+  );
   ExpenseDb.changes.addListener(
     () => unawaited(HomeWidgetService.requestRefresh()),
   );
@@ -134,6 +135,7 @@ class _AuthGateState extends State<_AuthGate> {
   bool _isLoading = true;
   late final StreamSubscription<User?> _authSubscription;
   Future<void> _userPreparation = Future<void>.value();
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
@@ -142,6 +144,12 @@ class _AuthGateState extends State<_AuthGate> {
     _authSubscription = AuthService.authStateChanges.listen(_handleUserChanged);
     SettingsService.guestMode.addListener(_onGuestModeChanged);
     _userPreparation = _prepareUser(_user, initial: true);
+    // Nút "Hoàn thành" bấm khi app chạy nền được ghi vào tệp chờ.
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _userPreparation = _userPreparation.then(
+        (_) => NotificationService.applyPendingCompletions(),
+      ),
+    );
   }
 
   void _onGuestModeChanged() => setState(() {});
@@ -163,10 +171,12 @@ class _AuthGateState extends State<_AuthGate> {
       setState(() => _isLoading = true);
     }
 
-    await NotificationService.cancelAll();
+    await NotificationService.cancelAll(keepSnoozed: initial);
     await LocalDb.switchUser(user?.uid);
     await ExpenseDb.switchUser(user?.uid);
     NotificationService.setUser(user?.uid);
+    // Phải sau setUser: yêu cầu hoàn thành được ghi kèm mã tài khoản.
+    await NotificationService.applyPendingCompletions();
     final tasks = await LocalDb.refreshPriorities();
     await NotificationService.syncTasks(tasks);
     // Không chờ mạng: đồng bộ chạy nền, ứng dụng dùng dữ liệu trên máy ngay.
@@ -179,6 +189,7 @@ class _AuthGateState extends State<_AuthGate> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _authSubscription.cancel();
     SettingsService.guestMode.removeListener(_onGuestModeChanged);
     super.dispose();

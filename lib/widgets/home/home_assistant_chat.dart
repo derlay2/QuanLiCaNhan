@@ -89,11 +89,16 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
           await LocalDb.createTask(
             title: action.title,
             dueDate: action.dueDate,
+            endAt: action.endAt,
             categoryId: action.categoryId ?? 'work',
           );
           done = 'Đã thêm "${action.title}".';
         case ScheduleActionKind.move:
-          await LocalDb.updateTask(id: action.taskId!, dueDate: action.dueDate);
+          await LocalDb.updateTask(
+            id: action.taskId!,
+            dueDate: action.dueDate,
+            endAt: action.endAt,
+          );
           done = 'Đã dời "${action.title}".';
         case ScheduleActionKind.cancel:
           await LocalDb.deleteTask(action.taskId!);

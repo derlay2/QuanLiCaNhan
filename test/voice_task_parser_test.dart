@@ -17,6 +17,33 @@ void main() {
     expect(parsed.dueDate, DateTime(2026, 9, 7, 8, 30));
   });
 
+  test('ngay da qua khi khong ghi nam thi hieu la nam sau', () {
+    final parsed = VoiceTaskParser.parse(
+      'Bảo vệ đồ án ngày 5 tháng 1 lúc 8 giờ',
+      now: now,
+    );
+
+    expect(parsed.title, 'Bảo vệ đồ án');
+    expect(parsed.dueDate, DateTime(2027, 1, 5, 8));
+  });
+
+  test('ngày không tồn tại như 31/2 không bị đổi thành ngày khác', () {
+    final parsed = VoiceTaskParser.parse('Họp ngày 31/2 lúc 9 giờ', now: now);
+
+    expect(parsed.dueDate?.month, isNot(3));
+    expect(parsed.dueDate?.day, isNot(3));
+  });
+
+  test('"mai" sau chữ chị là tên người, không phải ngày mai', () {
+    final parsed = VoiceTaskParser.parse(
+      'Gặp chị Mai lúc 3 giờ chiều',
+      now: now,
+    );
+
+    expect(parsed.title, 'Gặp chị Mai');
+    expect(parsed.dueDate, DateTime(2026, 9, 6, 15));
+  });
+
   test('tach ngay thang va mac dinh cuoi ngay', () {
     final parsed = VoiceTaskParser.parse(
       'Nop bao cao ngay 15 thang 9',

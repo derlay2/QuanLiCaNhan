@@ -38,6 +38,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   bool _saved = false;
   DateTime? _dueDate;
   DateTime? _endAt;
+
+  /// Giờ kết thúc đang lấy từ câu nhập, nên đổi theo câu.
+  bool _endFromText = false;
   List<Routine> _routines = const [];
   String _categoryId = 'work';
   TaskPriority _priority = TaskPriority.medium;
@@ -109,7 +112,16 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       if (force && parsed.dueDate == null) {
         // Giữ hạn chót hiện có khi câu không nói tới thời gian.
       } else {
+        final oldDue = _dueDate;
         _dueDate = parsed.dueDate;
+        if (parsed.endAt != null || _endFromText) {
+          _endAt = parsed.endAt;
+          _endFromText = parsed.endAt != null;
+        } else {
+          _endAt = _dueDate == null
+              ? null
+              : LocalDb.shiftedEnd(oldDue, _endAt, _dueDate!);
+        }
       }
     }
     if (force || !_priorityManual) {
@@ -181,13 +193,16 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
     setState(() {
       _dueManual = true;
-      _dueDate = DateTime(
+      final oldDue = _dueDate;
+      final newDue = DateTime(
         pickedDate.year,
         pickedDate.month,
         pickedDate.day,
         pickedTime.hour,
         pickedTime.minute,
       );
+      _dueDate = newDue;
+      _endAt = LocalDb.shiftedEnd(oldDue, _endAt, newDue);
     });
   }
 
@@ -204,15 +219,25 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
   Future<void> _addAttachments({required bool imagesOnly}) async {
     try {
-      final paths = await AttachmentService.pickAndStore(
+      final picked = await AttachmentService.pickAndStore(
         imagesOnly: imagesOnly,
       );
-      if (!mounted || paths.isEmpty) {
+      if (!mounted) {
         return;
       }
+      if (picked.tooLarge.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Không đính kèm được tệp lớn hơn 25 MB: '
+              '${picked.tooLarge.join(', ')}',
+            ),
+          ),
+        );
+      }
       setState(() {
-        _attachments.addAll(paths);
-        _addedAttachments.addAll(paths);
+        _attachments.addAll(picked.paths);
+        _addedAttachments.addAll(picked.paths);
       });
     } catch (error, stackTrace) {
       AppLog.error('add_task_screen', error, stackTrace);
@@ -336,6 +361,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     }
     setState(() {
       _endAt = end;
+      _endFromText = false;
     });
   }
 
@@ -751,6 +777,18 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
         DetectionChip(
           icon: Icons.event_rounded,
           label: _formatDueDate(detected.dueDate!),
+        ),
+      if (detected.endAt != null)
+        DetectionChip(
+          icon: Icons.timelapse_rounded,
+          label:
+              'Đến ${formatClock(detected.endAt!.hour * 60 + detected.endAt!.minute)}',
+        ),
+      if (detected.warning != null)
+        DetectionChip(
+          icon: Icons.warning_amber_rounded,
+          label: detected.warning!,
+          color: Theme.of(context).colorScheme.error,
         ),
       if (detected.priority != null)
         DetectionChip(

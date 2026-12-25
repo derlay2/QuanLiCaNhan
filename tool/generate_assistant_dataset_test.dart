@@ -62,7 +62,15 @@ const _expensePool = [
   ('từ thiện', 'other_expense'),
 ];
 
-const _amountPhrases = ['50k', '120k', '35 nghìn', '2tr', '1tr2', '80000', '15k'];
+const _amountPhrases = [
+  '50k',
+  '120k',
+  '35 nghìn',
+  '2tr',
+  '1tr2',
+  '80000',
+  '15k',
+];
 
 const _unknownQuestions = [
   'Thời tiết hôm nay thế nào?',

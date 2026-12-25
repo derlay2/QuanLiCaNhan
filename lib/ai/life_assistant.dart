@@ -17,35 +17,60 @@ export 'life_data.dart';
 class LifeAssistant {
   LifeAssistant._();
 
+  /// Cụm từ cho biết câu hỏi về tiền. Không dùng riêng chữ "chi" hay "tiêu" vì
+  /// chúng nằm trong "chi Lan" (gõ không dấu), "mục tiêu".
+  static const _financePhrases = [
+    'chi tiêu',
+    'thu nhập',
+    'ngân sách',
+    'đã chi',
+    'chi bao nhiêu',
+    'chi hết',
+    'chi nhiều',
+    'chi gì',
+    'chi cho',
+    'tôi chi',
+    'mình chi',
+    'tổng chi',
+    'khoản chi',
+    'đã tiêu',
+    'tiêu bao nhiêu',
+    'tiêu hết',
+    'tiêu nhiều',
+    'tiêu gì',
+    'tôi tiêu',
+    'mình tiêu',
+    'tiêu tiền',
+  ];
+  static const _healthPhrases = [
+    'bmi',
+    'chỉ số cơ thể',
+    'lịch tập',
+    'tập gì',
+    'buổi tập',
+    'tập luyện',
+    'tập thể dục',
+    'tập gym',
+    'tôi tập',
+    'mình tập',
+    'nên tập',
+  ];
+
+  /// Câu có giờ cụ thể ("tập gym 17h") là đặt lịch, không phải hỏi lịch tập.
+  static final _clock = RegExp(r'\d\s*(?:h|g|gio|:)');
+
+  static bool isFinanceQuestion(String question) =>
+      VietnameseWords(question).containsAny(_financePhrases);
+
   static String? answerDirectly(String question, LifeData data) {
-    final text = ' ${foldVietnamese(question)} ';
-
-    if (_hasAny(text, const [
-      ' chi ',
-      ' tieu ',
-      ' da chi ',
-      ' thu nhap ',
-      ' ngan sach ',
-    ])) {
-      final answer = _finance(text, data);
-      if (answer != null) {
-        return answer;
-      }
+    final words = VietnameseWords(question);
+    final folded = foldVietnamese(question);
+    if (words.containsAny(_financePhrases)) {
+      return _finance(words, folded, data);
     }
-
-    if (_hasAny(text, const [
-      ' bmi ',
-      ' chi so co the ',
-      ' tap ',
-      ' lich tap ',
-      ' tap gi ',
-    ])) {
-      final answer = _health(text, data);
-      if (answer != null) {
-        return answer;
-      }
+    if (words.containsAny(_healthPhrases) && !_clock.hasMatch(folded)) {
+      return _health(words, data);
     }
-
     return TaskAssistant.answerDirectly(question, data.tasks, now: data.now);
   }
 
@@ -59,10 +84,14 @@ class LifeAssistant {
       data.tasks,
       now: data.now,
     );
+    // Số lượng do code đếm: LlmGuard chặn mọi con số không có trong ngữ cảnh.
+    final open = data.tasks.where((task) => !task.isCompleted).length;
+    parts.add('Tổng số việc chưa xong: $open.');
     parts.add(
       tasks.isEmpty
           ? 'Công việc: không có việc nào đang chờ liên quan.'
-          : 'Công việc liên quan:\n${TaskAdvisor.describe(tasks)}',
+          : 'Công việc liên quan (${tasks.length} việc):\n'
+                '${TaskAdvisor.describe(tasks)}',
     );
 
     if (ContextSelector.wantsFinance(question)) {
@@ -144,20 +173,32 @@ class LifeAssistant {
 
   // --- Chi tiêu -------------------------------------------------------------
 
-  static String? _finance(String text, LifeData data) {
+  static String _finance(VietnameseWords words, String folded, LifeData data) {
     final now = data.now;
-    final monthExpenses = _inMonth(data.expenses, now);
+    final period = _periodOf(words, folded, now);
+    if (period == null) {
+      return 'Mình chỉ tính được chi tiêu theo ngày, tuần, tháng hoặc năm. '
+          'Ví dụ: "tuần trước tôi chi bao nhiêu?".';
+    }
+    final items = data.expenses
+        .where(
+          (e) => !e.date.isBefore(period.from) && e.date.isBefore(period.to),
+        )
+        .toList();
+    final isThisMonth =
+        period.from == DateTime(now.year, now.month) &&
+        period.to == DateTime(now.year, now.month + 1);
 
-    if (_hasAny(text, const [' thu nhap '])) {
-      final income = _sum(monthExpenses.where((e) => e.isIncome));
-      return 'Tháng này ghi nhận thu nhập ${formatMoney(income)}.';
+    if (words.contains('thu nhập')) {
+      final income = _sum(items.where((e) => e.isIncome));
+      return '${period.label} ghi nhận thu nhập ${formatMoney(income)}.';
     }
 
-    if (_hasAny(text, const [' ngan sach ', ' con lai '])) {
+    if (isThisMonth && words.containsAny(const ['ngân sách', 'còn lại'])) {
       if (data.monthlyBudget <= 0) {
         return 'Bạn chưa đặt ngân sách tháng. Đặt trong Cài đặt hoặc mục Chi tiêu.';
       }
-      final spent = _sum(monthExpenses.where((e) => !e.isIncome));
+      final spent = _sum(items.where((e) => !e.isIncome));
       final remaining = data.monthlyBudget - spent;
       return remaining >= 0
           ? 'Ngân sách ${formatMoney(data.monthlyBudget)}, đã chi '
@@ -166,26 +207,28 @@ class LifeAssistant {
                 '${formatMoney(spent)}, vượt ${formatMoney(-remaining)}.';
     }
 
-    if (_hasAny(text, const [' hom nay '])) {
-      final today = monthExpenses.where(
-        (e) => !e.isIncome && _sameDay(e.date, now),
-      );
-      final spent = _sum(today);
-      return spent == 0
-          ? 'Hôm nay chưa có khoản chi nào.'
-          : 'Hôm nay bạn đã chi ${formatMoney(spent)}.';
-    }
-
-    final spent = _sum(monthExpenses.where((e) => !e.isIncome));
-    if (spent == 0) {
-      return 'Tháng này chưa có khoản chi nào.';
-    }
-    final top = _topCategory(monthExpenses);
-    final buffer = StringBuffer(
-      'Tháng này bạn đã chi ${formatMoney(spent)}. '
-      'Nhiều nhất là ${top.label} (${formatMoney(top.amount)}).',
+    final category = categoriesFor(
+      isIncome: false,
+    ).where((c) => words.contains(c.label.toLowerCase())).firstOrNull;
+    final spent = _sum(
+      items.where(
+        (e) => !e.isIncome && (category == null || e.categoryId == category.id),
+      ),
     );
-    if (data.monthlyBudget > 0) {
+    final forCategory = category == null ? '' : ' cho ${category.label}';
+    if (spent == 0) {
+      final none = period.to.isAfter(now) ? 'chưa có' : 'không có';
+      return '${period.label} $none khoản chi nào$forCategory.';
+    }
+    final buffer = StringBuffer(
+      '${period.label} bạn đã chi ${formatMoney(spent)}$forCategory.',
+    );
+    final isOneDay = period.to.difference(period.from).inHours <= 25;
+    if (category == null && !isOneDay) {
+      final top = _topCategory(items);
+      buffer.write(' Nhiều nhất là ${top.label} (${formatMoney(top.amount)}).');
+    }
+    if (isThisMonth && category == null && data.monthlyBudget > 0) {
       final remaining = data.monthlyBudget - spent;
       buffer.write(
         remaining >= 0
@@ -194,6 +237,136 @@ class LifeAssistant {
       );
     }
     return buffer.toString();
+  }
+
+  /// Các cách nói thời gian chưa tính được. Phải nói rõ, không trả lời thay
+  /// bằng số của tháng này.
+  static const _unsupportedPeriods = [
+    'quý',
+    'cuối tuần',
+    'đầu tháng',
+    'cuối tháng',
+    'sáng nay',
+    'chiều nay',
+    'tối nay',
+    'ngày mai',
+    'tuần sau',
+    'tháng sau',
+    'năm sau',
+  ];
+
+  /// Kỳ được hỏi: từ [from] tới trước [to]. Không nói kỳ thì là tháng này.
+  /// `null` khi câu có nói kỳ nhưng chưa hỗ trợ.
+  static ({String label, DateTime from, DateTime to})? _periodOf(
+    VietnameseWords words,
+    String folded,
+    DateTime now,
+  ) {
+    DateTime day(int offset) => DateTime(now.year, now.month, now.day + offset);
+    if (words.containsAny(_unsupportedPeriods) ||
+        RegExp(
+          r'(?:^|\s)tu\s+(?:ngay|thang|dau|\d).*\sden\s',
+        ).hasMatch(folded)) {
+      return null;
+    }
+
+    if (words.contains('hôm qua')) {
+      return (label: 'Hôm qua', from: day(-1), to: day(0));
+    }
+    if (words.contains('hôm kia')) {
+      return (label: 'Hôm kia', from: day(-2), to: day(-1));
+    }
+    if (words.contains('hôm nay')) {
+      return (label: 'Hôm nay', from: day(0), to: day(1));
+    }
+
+    final lastDays = RegExp(
+      r'(\d{1,3}) ngay (?:qua|gan day|vua qua|truoc)',
+    ).firstMatch(folded);
+    if (lastDays != null) {
+      final count = int.parse(lastDays.group(1)!);
+      return count == 0
+          ? null
+          : (label: '$count ngày qua', from: day(1 - count), to: day(1));
+    }
+
+    final monday = 1 - now.weekday;
+    if (words.containsAny(const ['tuần trước', 'tuần qua', 'tuần rồi'])) {
+      return (label: 'Tuần trước', from: day(monday - 7), to: day(monday));
+    }
+    if (words.contains('tuần này')) {
+      return (label: 'Tuần này', from: day(monday), to: day(monday + 7));
+    }
+
+    if (words.containsAny(const ['tháng trước', 'tháng rồi', 'tháng qua'])) {
+      return (
+        label: 'Tháng trước',
+        from: DateTime(now.year, now.month - 1),
+        to: DateTime(now.year, now.month),
+      );
+    }
+    if (words.containsAny(const ['năm ngoái', 'năm trước', 'năm rồi'])) {
+      return (
+        label: 'Năm ngoái',
+        from: DateTime(now.year - 1),
+        to: DateTime(now.year),
+      );
+    }
+    if (words.contains('năm nay')) {
+      return (
+        label: 'Năm nay',
+        from: DateTime(now.year),
+        to: DateTime(now.year + 1),
+      );
+    }
+
+    final date = RegExp(
+      r'(?<!\d)(\d{1,2})(?:/| thang )(\d{1,2})(?:(?:/| nam )(\d{4}))?(?!\d)',
+    ).firstMatch(folded);
+    if (date != null) {
+      final month = int.parse(date.group(2)!);
+      final dayOfMonth = int.parse(date.group(1)!);
+      var year = int.tryParse(date.group(3) ?? '') ?? now.year;
+      if (date.group(3) == null &&
+          DateTime(year, month, dayOfMonth).isAfter(now)) {
+        year--;
+      }
+      final from = DateTime(year, month, dayOfMonth);
+      return from.month != month || from.day != dayOfMonth
+          ? null
+          : (
+              label: 'Ngày $dayOfMonth/$month/$year',
+              from: from,
+              to: DateTime(year, month, dayOfMonth + 1),
+            );
+    }
+
+    final month = RegExp(
+      r'thang (\d{1,2})(?:(?:/| nam )(\d{4}))?(?!\d)',
+    ).firstMatch(folded);
+    if (month != null) {
+      final number = int.parse(month.group(1)!);
+      if (number < 1 || number > 12) {
+        return null;
+      }
+      final year =
+          int.tryParse(month.group(2) ?? '') ??
+          (number > now.month ? now.year - 1 : now.year);
+      return (
+        label: 'Tháng $number/$year',
+        from: DateTime(year, number),
+        to: DateTime(year, number + 1),
+      );
+    }
+    if (RegExp(r'(?:^|\s)ngay \d').hasMatch(folded)) {
+      return null;
+    }
+
+    return (
+      label: 'Tháng này',
+      from: DateTime(now.year, now.month),
+      to: DateTime(now.year, now.month + 1),
+    );
   }
 
   static List<({String label, int amount})> _topCategories(
@@ -233,7 +406,7 @@ class LifeAssistant {
 
   // --- Sức khỏe -------------------------------------------------------------
 
-  static String? _health(String text, LifeData data) {
+  static String _health(VietnameseWords words, LifeData data) {
     final profile = data.profile;
     if (profile == null) {
       return 'Bạn chưa có hồ sơ sức khỏe. Vào mục Sức khỏe để nhập chiều cao, '
@@ -241,7 +414,7 @@ class LifeAssistant {
     }
     final plan = HealthCoach.createPlan(profile);
 
-    if (_hasAny(text, const [' bmi ', ' chi so co the '])) {
+    if (words.containsAny(const ['bmi', 'chỉ số cơ thể'])) {
       final label = plan.bmiLabel;
       if (label == null) {
         return 'BMI không dùng để đánh giá người dưới 18 tuổi. '
@@ -251,7 +424,7 @@ class LifeAssistant {
           '$label. Đây chỉ là chỉ số tham khảo.';
     }
 
-    if (_hasAny(text, const [' hom nay '])) {
+    if (words.contains('hôm nay')) {
       final today = plan.days[data.now.weekday - 1];
       return today.isRest
           ? 'Hôm nay là ngày nghỉ theo lịch tập.'
@@ -262,9 +435,6 @@ class LifeAssistant {
   }
 
   // --- Tiện ích -------------------------------------------------------------
-
-  static bool _hasAny(String text, List<String> phrases) =>
-      phrases.any(text.contains);
 
   static bool _sameDay(DateTime value, DateTime day) =>
       value.year == day.year &&

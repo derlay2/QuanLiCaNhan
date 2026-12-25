@@ -8,9 +8,10 @@ import '../utils/deadline_extractor.dart';
 import '../utils/gmail_notification_digest.dart';
 import 'deadline_import_sheet.dart';
 import '../utils/app_log.dart';
+import 'model_download_dialog.dart';
 
-/// Thông báo từ điện thoại trên một thẻ gọn: chọn nguồn, tóm tắt 5 thông báo mới
-/// nhất, và mở từng thông báo để xem nội dung đầy đủ.
+/// Thông báo từ điện thoại trên một thẻ gọn: quét khi bấm nút cập nhật, lọc theo
+/// ứng dụng, tóm tắt, và mở từng thông báo để xem nội dung đầy đủ.
 class EmailSummaryPanel extends StatefulWidget {
   const EmailSummaryPanel({super.key});
 
@@ -26,7 +27,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   bool _hasAccess = false;
   String? _error;
   List<GmailNotification> _notifications = [];
-  Set<String> _watched = {NotificationSource.gmail.packageName};
+
+  /// Ứng dụng đang chọn để lọc danh sách. Để trống là xem tất cả.
+  Set<String> _filter = {};
   List<String> _summaryLines = [];
   int _summaryDone = 0;
   int _summaryTotal = 0;
@@ -36,7 +39,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   GmailNotificationDigest get _digest =>
-      GmailNotificationDigest.create(_notifications, packages: _watched);
+      GmailNotificationDigest.create(_notifications, packages: _filter);
 
   @override
   void initState() {
@@ -58,6 +61,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
+  /// Tải lại danh sách đã lưu. Không đọc thanh thông báo, xem [_scan].
   Future<void> _refresh() async {
     if (!_isAndroid) {
       if (mounted) {
@@ -76,9 +80,6 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     });
     try {
       final hasAccess = await GmailNotificationService.hasNotificationAccess();
-      final watched = hasAccess
-          ? await GmailNotificationService.getWatchedPackages()
-          : <String>{};
       final notifications = hasAccess
           ? await GmailNotificationService.getNotifications()
           : <GmailNotification>[];
@@ -87,8 +88,11 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       }
       setState(() {
         _hasAccess = hasAccess;
-        _watched = watched;
         _notifications = notifications;
+        // Bỏ bộ lọc của ứng dụng không còn thông báo, kẻo danh sách trống trơn.
+        _filter = _filter.intersection({
+          for (final item in notifications) item.packageName,
+        });
         _isLoading = false;
       });
     } catch (error) {
@@ -106,6 +110,17 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   /// không viết được câu đáng tin cho thông báo nào, dòng đó giữ nguyên tiêu đề
   /// và nội dung gốc, nên không thông báo nào biến mất khỏi bản tóm tắt.
   Future<void> _summarize() async {
+    // Không tải model thì vẫn hiện nguyên văn từng thông báo.
+    var modelUnavailable = false;
+    try {
+      modelUnavailable = !await confirmModelDownload(context);
+    } catch (error, stackTrace) {
+      AppLog.error('email_summary_panel', error, stackTrace);
+      modelUnavailable = true;
+    }
+    if (!mounted) {
+      return;
+    }
     final targets = EmailSummarizer.summarizeTargets(_digest.notifications);
     setState(() {
       _summarizing = true;
@@ -113,7 +128,6 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       _summaryDone = 0;
       _summaryTotal = targets.length;
     });
-    var modelUnavailable = false;
     try {
       for (final item in targets) {
         final source = EmailSummarizer.lineFor(item);
@@ -158,17 +172,6 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
     }
   }
 
-  Future<void> _toggleSource(NotificationSource source, bool enabled) async {
-    final updated = {..._watched};
-    if (enabled) {
-      updated.add(source.packageName);
-    } else {
-      updated.remove(source.packageName);
-    }
-    await GmailNotificationService.setWatchedPackages(updated);
-    await _refresh();
-  }
-
   /// Mở sheet để người dùng chọn hạn chót cần thêm. Không tự tạo công việc.
   void _findDeadlines() {
     final found = DeadlineExtractor.extractFromRows([
@@ -198,9 +201,11 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       builder: (context) => AlertDialog(
         title: const Text('Đọc thông báo trên máy'),
         content: const Text(
-          'Ứng dụng chỉ đọc tiêu đề và nội dung thông báo từ các ứng dụng '
-          'bạn chọn (mặc định là Gmail). Thông báo được lưu trên thiết bị, '
-          'tối đa 500 mục và tự xóa sau 30 ngày.\n\n'
+          'Ứng dụng chỉ đọc khi bạn bấm nút cập nhật. Khi đó ứng dụng lấy '
+          'tiêu đề và nội dung của mọi thông báo đang hiện trên thanh thông '
+          'báo, từ tất cả ứng dụng. Thông báo trông giống mã OTP được bỏ qua.\n\n'
+          'Thông báo được lưu trên thiết bị, chưa mã hóa, tối đa 500 mục và '
+          'tự xóa sau 30 ngày.\n\n'
           'Không có gì được gửi lên mạng hay bên ngoài. Tóm tắt do model '
           'chạy trên máy tạo ra.\n\n'
           'Bạn có thể xóa dữ liệu đã lưu hoặc thu hồi quyền bất cứ lúc nào '
@@ -267,7 +272,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${NotificationSource.labelFor(item.packageName)} · '
+                '${NotificationSource.labelOf(item)} · '
                 '${_fullDate(item.receivedAt)}',
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
               ),
@@ -341,7 +346,10 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
               _sourceChips(),
               const SizedBox(height: 6),
               if (shown.isEmpty)
-                _hint('Chưa có thông báo trong 7 ngày. Chọn ứng dụng ở trên.')
+                _hint(
+                  'Chưa có thông báo trong 7 ngày. Bấm nút quét ở góc trên để '
+                  'lấy các thông báo đang hiện.',
+                )
               else ...[
                 _actions(),
                 if (_summarizing || _summaryLines.isNotEmpty) _summaryBox(),
@@ -393,9 +401,9 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
             style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
           ),
         IconButton(
-          tooltip: 'Cập nhật',
+          tooltip: 'Quét thông báo',
           visualDensity: VisualDensity.compact,
-          onPressed: _isLoading ? null : _refresh,
+          onPressed: _isLoading ? null : _scan,
           icon: const Icon(Icons.refresh_rounded, size: 20),
         ),
         if (_hasAccess && _notifications.isNotEmpty)
@@ -424,7 +432,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
       children: [
         const Expanded(
           child: Text(
-            'Cho phép đọc thông báo để xem tin từ Gmail, Zalo, Messenger.',
+            'Cho phép đọc thông báo để quét thanh thông báo khi bạn bấm nút.',
             style: TextStyle(fontSize: 13),
           ),
         ),
@@ -438,19 +446,29 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
   }
 
   Widget _sourceChips() {
+    final sources = NotificationSource.of(
+      GmailNotificationDigest.create(_notifications).notifications,
+    );
+    if (sources.length < 2) {
+      return const SizedBox.shrink();
+    }
     return SizedBox(
       height: 34,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final source in NotificationSource.all)
+          for (final source in sources)
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: FilterChip(
                 visualDensity: VisualDensity.compact,
                 label: Text(source.label),
-                selected: _watched.contains(source.packageName),
-                onSelected: (value) => _toggleSource(source, value),
+                selected: _filter.contains(source.packageName),
+                onSelected: (selected) => setState(
+                  () => _filter = selected
+                      ? {..._filter, source.packageName}
+                      : ({..._filter}..remove(source.packageName)),
+                ),
               ),
             ),
         ],
@@ -478,41 +496,40 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
           icon: const Icon(Icons.event_available_outlined, size: 18),
           label: const Text('Hạn chót'),
         ),
-        TextButton.icon(
-          onPressed: () => _rescan(),
-          icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('Quét lại'),
-        ),
-        TextButton.icon(
-          onPressed: () => _rescan(all: true),
-          icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-          label: const Text('Lấy tất cả'),
-        ),
       ],
     );
   }
 
-  /// Quét lại thông báo đang hiện trên thanh thông báo rồi tải lại danh sách.
-  /// [all]: lấy từ mọi app, không chỉ các app đang theo dõi.
-  Future<void> _rescan({bool all = false}) async {
-    final count = all
-        ? await GmailNotificationService.rescanAll()
-        : await GmailNotificationService.rescan();
+  /// Lấy mọi thông báo đang hiện trên thanh thông báo rồi tải lại danh sách.
+  Future<void> _scan() async {
+    NotificationScan? scan;
+    if (_hasAccess) {
+      setState(() => _isLoading = true);
+      try {
+        scan = await GmailNotificationService.scan();
+      } catch (error, stackTrace) {
+        AppLog.error('email_summary_panel', error, stackTrace);
+      }
+    }
+    final hadAccess = _hasAccess;
     await _refresh();
-    if (!mounted) {
+    if (!mounted || !hadAccess) {
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          count < 0
-              ? 'Chưa kết nối quyền đọc thông báo.'
-              : all
-              ? 'Đã lấy $count thông báo từ mọi app.'
-              : 'Đã quét $count thông báo của các app đang theo dõi.',
+    final skipped = scan?.skippedOtp ?? 0;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            scan == null
+                ? 'Chưa kết nối được với thanh thông báo. Hãy bấm lại sau vài '
+                      'giây.'
+                : 'Đã lấy ${scan.saved} thông báo từ ${scan.apps} ứng dụng.'
+                      '${skipped > 0 ? ' Bỏ qua $skipped tin có mã OTP.' : ''}',
+          ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _summaryBox() {
@@ -570,7 +587,7 @@ class _EmailSummaryPanelState extends State<EmailSummaryPanel>
                   ),
                   Text(
                     preview.isEmpty
-                        ? '${NotificationSource.labelFor(item.packageName)} · không có xem trước'
+                        ? '${NotificationSource.labelOf(item)} · không có xem trước'
                         : preview,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -6,12 +6,26 @@ import '../utils/task_options.dart';
 
 /// Dữ liệu đi kèm một báo thức, lưu trong `AlarmSettings.payload`.
 class AlarmPayload {
-  const AlarmPayload({this.taskId, this.priority = TaskPriority.high});
+  const AlarmPayload({
+    this.taskId,
+    this.priority = TaskPriority.high,
+    this.snoozed = false,
+  });
 
   final String? taskId;
   final TaskPriority priority;
 
-  String encode() => jsonEncode({'taskId': taskId, 'priority': priority.index});
+  /// Người dùng đã bấm báo lại, nên giờ kêu không còn trùng hạn công việc.
+  final bool snoozed;
+
+  String encode() => jsonEncode({
+    'taskId': taskId,
+    'priority': priority.index,
+    if (snoozed) 'snoozed': true,
+  });
+
+  AlarmPayload asSnoozed() =>
+      AlarmPayload(taskId: taskId, priority: priority, snoozed: true);
 
   static AlarmPayload decode(String? payload) {
     if (payload == null || payload.isEmpty) {
@@ -22,6 +36,7 @@ class AlarmPayload {
       return AlarmPayload(
         taskId: data['taskId'] as String?,
         priority: priorityFor((data['priority'] as int?) ?? 2),
+        snoozed: data['snoozed'] == true,
       );
     } on FormatException {
       // Báo thức tạo từ phiên bản cũ chỉ lưu id công việc.
@@ -84,16 +99,25 @@ class AlarmService {
 
   /// Hủy báo thức đã hẹn. Báo thức đang kêu được giữ nguyên, chỉ người dùng
   /// mới tắt được bằng [stop].
-  static Future<void> cancel(int id) async {
+  ///
+  /// [keepSnoozed] giữ lại báo thức người dùng vừa bấm báo lại, để việc lên
+  /// lịch lại khi mở ứng dụng không làm mất nó.
+  static Future<void> cancel(int id, {bool keepSnoozed = false}) async {
     if (await Alarm.isRinging(id)) {
       return;
+    }
+    if (keepSnoozed) {
+      final alarm = await Alarm.getAlarm(id);
+      if (alarm != null && AlarmPayload.decode(alarm.payload).snoozed) {
+        return;
+      }
     }
     await Alarm.stop(id);
   }
 
-  static Future<void> cancelAll() async {
+  static Future<void> cancelAll({bool keepSnoozed = false}) async {
     for (final alarm in await Alarm.getAlarms()) {
-      await cancel(alarm.id);
+      await cancel(alarm.id, keepSnoozed: keepSnoozed);
     }
   }
 
@@ -104,6 +128,7 @@ class AlarmService {
     await Alarm.set(
       alarmSettings: alarm.copyWith(
         dateTime: DateTime.now().add(snoozeDuration),
+        payload: () => AlarmPayload.decode(alarm.payload).asSnoozed().encode(),
       ),
     );
   }

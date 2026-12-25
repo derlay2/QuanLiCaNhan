@@ -16,7 +16,6 @@ class _HabitTrackerCardState extends State<HabitTrackerCard> {
   @override
   void initState() {
     super.initState();
-    HabitRepository.init();
   }
 
   Future<void> _addHabit() async {

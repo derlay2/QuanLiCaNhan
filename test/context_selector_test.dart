@@ -47,6 +47,19 @@ void main() {
       expect(ids('Ngày mai có việc gì?'), ['2']);
     });
 
+    test('tên việc có từ bị bỏ qua (chợ) vẫn khớp đúng việc', () {
+      // "mai" cũng kéo thêm việc đến hạn ngày mai (Nộp báo cáo), nên chỉ kiểm tra có việc Đi chợ.
+      expect(ids('dời đi chợ sang 9h mai'), contains('3'));
+    });
+
+    test('"mai" một mình vẫn được hiểu là ngày mai', () {
+      expect(ids('mai có việc gì'), ['2']);
+    });
+
+    test('"bị trễ" được hiểu là việc quá hạn', () {
+      expect(ids('việc nào bị trễ').toSet(), {'4', '7'});
+    });
+
     test('câu chung chung lấy tối đa số việc ưu tiên', () {
       final result = ids('Nên làm gì trước?');
       expect(result.length, lessThanOrEqualTo(ContextSelector.fallbackTasks));
@@ -78,6 +91,11 @@ void main() {
     test('sức khỏe được nhận diện', () {
       expect(ContextSelector.wantsHealth('BMI của tôi là bao nhiêu?'), isTrue);
       expect(ContextSelector.wantsHealth('Họp nhóm lúc mấy?'), isFalse);
+    });
+
+    test('"bài tập" không bị nhầm là tập luyện', () {
+      expect(ContextSelector.wantsHealth('nộp bài tập lúc mấy?'), isFalse);
+      expect(ContextSelector.wantsHealth('hôm nay tôi tập gym'), isTrue);
     });
   });
 

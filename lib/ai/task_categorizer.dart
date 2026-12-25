@@ -3,7 +3,8 @@ import '../utils/vietnamese_text.dart';
 /// Tự chọn danh mục (thẻ) của công việc từ nội dung, bằng từ khóa trên máy.
 ///
 /// Trả về `null` khi không có từ khóa nào khớp, để người dùng giữ mặc định.
-/// Các nhóm được xét theo thứ tự: nhóm đứng trước thắng khi câu khớp nhiều nhóm.
+/// Cụm nhiều từ thắng cụm ít từ ("học bơi" thắng "học"); bằng nhau thì nhóm
+/// đứng trước thắng.
 class TaskCategorizer {
   TaskCategorizer._();
 
@@ -11,79 +12,85 @@ class TaskCategorizer {
     (
       'health',
       [
-        'thuoc',
-        'kham',
-        'bac si',
-        'benh vien',
-        'xet nghiem',
-        'tap the duc',
+        'thuốc',
+        'khám',
+        'bác sĩ',
+        'bệnh viện',
+        'xét nghiệm',
+        'tập thể dục',
+        'thể thao',
         'gym',
-        'chay bo',
-        'suc khoe',
-        'nha thuoc',
+        'yoga',
+        'chạy bộ',
+        'bơi',
+        'học bơi',
+        'sức khỏe',
+        'nhà thuốc',
       ],
     ),
     (
       'study',
       [
-        'hoc',
-        'bai tap',
-        'on thi',
+        'học',
+        'bài tập',
+        'ôn thi',
         'thi',
-        'kiem tra',
-        'lop hoc',
-        'bai giang',
-        'luyen',
-        'tieng anh',
+        'kiểm tra',
+        'lớp học',
+        'bài giảng',
+        'luyện',
+        'tiếng anh',
       ],
     ),
     (
       'work',
       [
-        'bao cao',
-        'hop',
-        'nop',
-        'khach',
-        'du an',
+        'báo cáo',
+        'họp',
+        'nộp',
+        'khách',
+        'dự án',
         'email',
-        'hop dong',
-        'cong viec',
-        'dong nghiep',
-        'sep',
-        'bien ban',
-        'bao gia',
+        'hợp đồng',
+        'công việc',
+        'đồng nghiệp',
+        'sếp',
+        'biên bản',
+        'báo giá',
         'deadline',
+        'thi công',
       ],
     ),
     (
       'personal',
       [
         'mua',
-        'me',
-        'gia dinh',
-        'ban be',
-        'nau an',
-        'dam cuoi',
-        'hen',
-        'sinh nhat',
+        'mẹ',
+        'gia đình',
+        'bạn bè',
+        'nấu ăn',
+        'đám cưới',
+        'hẹn',
+        'sinh nhật',
+        'phụ huynh',
       ],
     ),
   ];
 
   /// Danh mục gợi ý cho [text], hoặc `null` nếu không đoán được.
   static String? suggest(String text) {
-    final folded = foldVietnamese(text).toLowerCase();
+    final words = VietnameseWords(text);
+    String? best;
+    var bestLength = 0;
     for (final (categoryId, keywords) in _rules) {
       for (final keyword in keywords) {
-        if (_wordPattern(keyword).hasMatch(folded)) {
-          return categoryId;
+        final length = keyword.split(' ').length;
+        if (length > bestLength && words.contains(keyword)) {
+          best = categoryId;
+          bestLength = length;
         }
       }
     }
-    return null;
+    return best;
   }
-
-  /// Khớp cả cụm từ, chỉ khi đứng riêng (không khớp giữa một từ khác).
-  static RegExp _wordPattern(String keyword) =>
-      RegExp('(?<![a-z])${RegExp.escape(keyword)}(?![a-z])');
 }

@@ -92,8 +92,12 @@ class ContextSelector {
     final text = normalize(question);
     final picked = <TaskModel>{};
 
+    final padded = ' $text ';
     for (final task in ranked) {
-      if (keywords(task.title).intersection(words).isNotEmpty) {
+      // Khớp cả tên việc đầy đủ, vì có từ trong tên (như "chợ") không được coi là từ khóa.
+      final fullName = ' ${normalize(task.title)} ';
+      if (keywords(task.title).intersection(words).isNotEmpty ||
+          (fullName.trim().isNotEmpty && padded.contains(fullName))) {
         picked.add(task);
       }
     }
@@ -105,13 +109,14 @@ class ContextSelector {
       if (due == null) {
         continue;
       }
-      if (_has(text, const ['qua han', 'tre han']) && due.isBefore(now)) {
+      if (_has(text, const ['qua han', 'tre han', 'bi tre', 'tre']) &&
+          due.isBefore(now)) {
         picked.add(task);
       }
       if (_has(text, const ['hom nay']) && _sameDay(due, now)) {
         picked.add(task);
       }
-      if (_has(text, const ['ngay mai']) && _sameDay(due, tomorrow)) {
+      if (_has(text, const ['ngay mai', 'mai']) && _sameDay(due, tomorrow)) {
         picked.add(task);
       }
       if (_has(text, const ['tuan nay', 'tuan toi', 'tuan sau']) &&
@@ -129,11 +134,23 @@ class ContextSelector {
 
   /// Câu hỏi về chi tiêu hoặc ngân sách.
   static bool wantsFinance(String question) =>
-      _has(normalize(question), _financeWords);
+      _has(normalize(_withoutLookalikes(question)), _financeWords);
 
   /// Câu hỏi về sức khỏe, tập luyện hoặc chỉ số cơ thể.
-  static bool wantsHealth(String question) =>
-      _has(normalize(question), _healthWords);
+  static bool wantsHealth(String question) => _has(
+    _withoutHomework(normalize(_withoutLookalikes(question))),
+    _healthWords,
+  );
+
+  /// "chị", "tạp hóa", "tập tin" trùng "chi", "tập" sau khi bỏ dấu.
+  static String _withoutLookalikes(String question) => question.replaceAll(
+    RegExp('chị|tạp|tập tin', caseSensitive: false, unicode: true),
+    ' ',
+  );
+
+  /// "bài tập" (bài làm về nhà) không phải tập luyện, nên bỏ đi trước khi tìm từ sức khỏe.
+  static String _withoutHomework(String normalized) =>
+      normalized.replaceAll('bai tap', ' ');
 
   /// Từ khóa có nghĩa trong câu (đã bỏ dấu, từ ngắn và từ phổ biến).
   static Set<String> keywords(String text) {

@@ -63,6 +63,16 @@ Ghi ngày đo số liệu trong báo cáo.
 - Cập nhật mục lục, danh mục hình, danh mục bảng. Trong Word: chuột phải → Update Field.
 - Tài liệu tham khảo: bỏ nguồn về Gmail API và OAuth nếu không còn được nhắc tới.
 
+### 3.5 Kết luận và trạng thái kiểm thử (ưu tiên cao)
+
+- Báo cáo đang viết "ứng dụng đáp ứng đầy đủ các yêu cầu chức năng" (kết luận mục 5.4), nhưng bảng kịch bản kiểm thử thủ công (bảng 5.3, 34 ca) chỉ có TC32 là "Đạt (máy ảo)", 33 ca còn lại là "Chưa kiểm thử". Câu này cần sửa.
+- Đề xuất nội dung thay cho câu kết luận mục 5.4: "Nhìn chung, các chức năng đã được cài đặt và các thuật toán chính được kiểm thử tự động (289/289 ca đạt). Tuy nhiên, mới chỉ 1/34 kịch bản kiểm thử thủ công được thực hiện (TC32, trên máy ảo), nên các mức "Đã cài đặt" trong bảng 5.4 và 5.5 chưa được xác nhận trên thiết bị thật. Yêu cầu tương thích đa nền tảng và yêu cầu phát hành đáp ứng một phần, vì các nền tảng ngoài Android cần thêm cấu hình Firebase và bản phát hành còn thiếu khóa ký chính thức."
+- Đề xuất thêm vào đoạn giới thiệu bảng 5.4: "Mức "Đã cài đặt" nghĩa là chức năng đã có trong mã nguồn và có kiểm thử tự động, nhưng chưa được kiểm thử thủ công trên thiết bị."
+- Bảng 5.4 (F01–F30): các dòng "Đáp ứng" phụ thuộc kịch bản thủ công chưa chạy đổi thành "Đã cài đặt (chưa kiểm thử thủ công)". Dòng "Nhập nhanh" đổi thành "Đáp ứng một phần". Dòng "Cài đặt" không có kịch bản thủ công nên ghi "Đã cài đặt (chưa có kịch bản thủ công)".
+- Bảng 5.5: N01, N05, N06 đổi tương tự. N02, N03, N04, N08, N09 dựa vào mã nguồn và kiểm thử tự động, giữ nguyên. Riêng N02 (Security Rules) chưa được thử trên thiết bị, nếu muốn chặt hơn thì đổi.
+- Đoạn "Đề tài đã xây dựng được ứng dụng Quản lý cá nhân hoàn chỉnh, đáp ứng 31 yêu cầu chức năng" và đoạn đồng bộ giữa nhiều thiết bị ở phần Kết luận cũng nói quá, cần sửa theo cùng hướng.
+- Trạng thái: chưa áp dụng vào file Word. Chỉ là đề xuất, file gốc không bị thay đổi.
+
 ## 4. Thứ tự đề xuất
 
 1. Viết lại mục Gmail và backend (2.9, Chương 3, 4, 5, 6, 7).

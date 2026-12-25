@@ -148,7 +148,10 @@ class HealthCoach {
 
   static String _bmiLabel(double bmi) => switch (bmi) {
     < 18.5 => 'Thấp hơn khoảng tham khảo người lớn',
-    < 25 => 'Trong khoảng tham khảo người lớn',
+    < 23 => 'Trong khoảng tham khảo người lớn',
+    // WHO đề nghị mốc cần chú ý sớm hơn cho người châu Á: 23 thay vì 25.
+    < 25 =>
+      'Trong khoảng tham khảo quốc tế, nhưng vượt mốc 23 cho người châu Á',
     _ => 'Cao hơn khoảng tham khảo người lớn',
   };
 

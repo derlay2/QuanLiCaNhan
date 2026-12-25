@@ -128,7 +128,11 @@ class _QuickSchedulePanelState extends State<QuickSchedulePanel> {
     }
 
     if (isMove) {
-      await LocalDb.updateTask(id: task.id, dueDate: command.dueDate);
+      await LocalDb.updateTask(
+        id: task.id,
+        dueDate: command.dueDate,
+        endAt: command.endAt,
+      );
       await _finish('Đã dời “${task.title}”');
     } else {
       final deletedTask = task.copy();

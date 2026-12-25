@@ -167,12 +167,13 @@ duoc ban cho nguoi da cai.
 | `RECORD_AUDIO` | Nhap cong viec bang giong noi |
 | `RECEIVE_BOOT_COMPLETED` | Dat lai nhac viec sau khi khoi dong lai may |
 | `FOREGROUND_SERVICE*`, `WAKE_LOCK`, `VIBRATE` | Phat chuong bao thuc |
-| `BIND_NOTIFICATION_LISTENER_SERVICE` | Doc thong bao Gmail (chi package Gmail, nguoi dung bat trong Settings) |
+| `BIND_NOTIFICATION_LISTENER_SERVICE` | Quet thanh thong bao khi nguoi dung bam nut (nguoi dung cap quyen trong Settings) |
 
 ## Thong bao Gmail tren Android
 
 Mo panel Gmail tren man hinh chinh va cap quyen **Notification access** trong
-Android Settings. App chi luu thong bao tu package Gmail, toi da 30 ngay, va tao
+Android Settings. App chi doc khi bam nut quet: lay moi thong bao dang hien, cua tat ca app,
+bo qua tin co ma OTP, luu toi da 30 ngay, va tao
 digest 7 ngay tu title/snippet tren thiet bi. Khong can Gmail OAuth. Gmail can
 bat hien noi dung xem truoc de snippet co trong thong bao. iOS khong cho phep doc
 thong bao cua app khac.

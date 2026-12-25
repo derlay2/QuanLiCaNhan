@@ -1,37 +1,131 @@
 /// Kiểm tra đầu ra của model trên máy có bám dữ liệu nguồn không.
 ///
-/// Model nhỏ hay bịa ngày giờ. Hàm này chỉ kiểm tra ngày (dd/MM, dd/MM/yyyy)
-/// và giờ (HH:mm, 9h, 9h30): mỗi mốc thời gian trong đầu ra phải xuất hiện
-/// trong nguồn. Nếu có mốc lạ thì coi là không đáng tin (fail-closed).
+/// Model nhỏ hay bịa ngày giờ, số tiền và số lượng. Mọi con số trong đầu ra
+/// phải có trong nguồn, so theo nguyên cụm: "1/2" không khớp với "21/2".
+/// Các câu nói trạng thái ("đã bị hủy") cũng phải có trong nguồn. Có một chỗ
+/// lạ là coi cả câu không đáng tin (fail-closed).
+///
+/// Chưa bắt được: số viết bằng chữ, và câu sai mà chỉ dùng từ có trong nguồn.
 class LlmGuard {
   const LlmGuard._();
 
-  static final _dateOrTime = RegExp(
-    r'\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}(?::\d{2}|h\d{0,2})\b',
-    caseSensitive: false,
-  );
-
-  static final _timeOnly = RegExp(
-    r'\b\d{1,2}(?::\d{2}|h\d{0,2})\b',
-    caseSensitive: false,
-  );
-
-  /// `true` khi mọi ngày/giờ trong [output] đều có trong [source].
+  /// `true` khi mọi con số và trạng thái trong [output] đều có trong [source].
   static bool isGrounded(String output, String source) =>
       unmatchedTokens(output, source).isEmpty;
 
-  /// Các mốc ngày/giờ trong [output] không có trong [source].
+  /// Các cụm trong [output] không có trong [source].
   static List<String> unmatchedTokens(String output, String source) {
-    final normalizedSource = _normalize(source);
-    final sourceTimes = {
-      for (final match in _timeOnly.allMatches(source))
-        _canonicalTime(match.group(0)!),
-    };
+    final known = _scan(source).toList();
+    final sourceText = _unifyCancel(source.toLowerCase());
     return [
-      for (final match in _dateOrTime.allMatches(output))
-        if (!_isKnown(match.group(0)!, normalizedSource, sourceTimes))
+      for (final fact in _scan(output))
+        if (!known.any(fact.isSupportedBy)) fact.raw,
+      for (final match in _status.allMatches(output.toLowerCase()))
+        if (!sourceText.contains(_unifyCancel(match.group(1)!)))
           match.group(0)!,
     ];
+  }
+
+  /// Chỉ kiểm tra giờ, dùng cho mốc ISO do model sinh ra khi thêm hoặc dời việc.
+  static bool hasKnownTimes(String output, String source) {
+    final known = _scan(source).toList();
+    return _scan(output)
+        .where((fact) => fact.kind == _Kind.time)
+        .every((fact) => known.any(fact.isSupportedBy));
+  }
+
+  static String _unifyCancel(String text) => text.replaceAll('huỷ', 'hủy');
+
+  static final _status = RegExp(
+    r'(?<!\p{L})(?:đã|bị|được)(?:\s+(?:bị|được))?\s+'
+    r'(hủy|huỷ|hoãn|dời|xóa|hoàn thành|xong|thanh toán)(?!\p{L})',
+    unicode: true,
+  );
+
+  static final _fact = RegExp(
+    r'(?<![\d/])(?:'
+    // Ngày: "ngày 5 tháng 1", "21/2/2027", "ngày 5".
+    r'(?:ngày\s+)?(?<d1>\d{1,2})\s+tháng\s+(?<m1>\d{1,2})(?:\s+năm\s+(?<y1>\d{4}))?'
+    r'|(?:ngày\s+)?(?<d2>\d{1,2})/(?<m2>\d{1,2})(?:/(?<y2>\d{4}|\d{2}))?(?![\d/])'
+    r'|ngày\s+(?<d3>\d{1,2})(?![\d/])'
+    // Giờ: "9h", "9h30", "9:30", "3 giờ rưỡi chiều".
+    r'|(?<h>\d{1,2})(?::(?<n1>\d{2})|h(?<n2>\d{2})?|\s*giờ(?:\s+(?<n3>\d{1,2}|rưỡi))?)'
+    r'(?![\p{L}\p{N}])(?:\s+(?<p>sáng|trưa|chiều|tối|đêm)(?!\p{L}))?'
+    // Tiền.
+    r'|(?<money>\d+(?:[.,]\d+)*)\s*(?<unit>k|nghìn|ngàn|triệu|tr|tỷ|tỉ|đồng|vnđ|vnd|đ)(?!\p{L})'
+    // Số còn lại.
+    r'|(?<number>\d+(?:[.,]\d+)*)'
+    r')',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// Số thứ tự đầu dòng ("1. ...") không phải dữ kiện.
+  static final _listMarker = RegExp(r'^\s*\d{1,2}[.)]\s+', multiLine: true);
+
+  static Iterable<_FactToken> _scan(String text) sync* {
+    for (final match in _fact.allMatches(text.replaceAll(_listMarker, ''))) {
+      final raw = match.group(0)!;
+      String? group(String name) => match.namedGroup(name);
+
+      final day = group('d1') ?? group('d2') ?? group('d3');
+      if (day != null) {
+        final month = group('m1') ?? group('m2');
+        final year = group('y1') ?? group('y2');
+        yield _FactToken(
+          raw,
+          _Kind.date,
+          day: int.parse(day),
+          month: month == null ? null : int.parse(month),
+          year: year == null
+              ? null
+              : int.parse(year) + (year.length == 2 ? 2000 : 0),
+        );
+        continue;
+      }
+      if (group('h') != null) {
+        final hour = int.parse(group('h')!);
+        final minuteText = group('n1') ?? group('n2') ?? group('n3') ?? '0';
+        final minute = minuteText.toLowerCase() == 'rưỡi'
+            ? 30
+            : int.parse(minuteText);
+        final period = group('p')?.toLowerCase();
+        final isLate = switch (period) {
+          'chiều' || 'tối' => hour < 12,
+          'đêm' => hour >= 7 && hour < 12,
+          'trưa' => hour <= 2,
+          _ => false,
+        };
+        yield _FactToken(
+          raw,
+          _Kind.time,
+          spokenMinutes: hour * 60 + minute,
+          minutes: (isLate ? hour + 12 : hour) * 60 + minute,
+        );
+        continue;
+      }
+      final money = group('money');
+      yield _FactToken(
+        raw,
+        money == null ? _Kind.number : _Kind.money,
+        value: _valueOf(money ?? group('number')!, group('unit')),
+      );
+    }
+  }
+
+  static double _valueOf(String number, String? unit) {
+    final isGrouped = RegExp(r'^\d{1,3}([.,]\d{3})+$').hasMatch(number);
+    final value = isGrouped
+        ? double.parse(number.replaceAll(RegExp('[.,]'), ''))
+        : double.tryParse(number.replaceAll(',', '.')) ??
+              double.parse(number.replaceAll(RegExp('[.,]'), ''));
+    return value *
+        switch (unit?.toLowerCase()) {
+          'k' || 'nghìn' || 'ngàn' => 1000,
+          'tr' || 'triệu' => 1000000,
+          'tỷ' || 'tỉ' => 1000000000,
+          _ => 1,
+        };
   }
 
   /// Từ phổ biến không mang thông tin, không cần có trong nguồn.
@@ -93,33 +187,51 @@ class LlmGuard {
           match.group(0)!,
     ];
   }
+}
 
-  /// Giờ được so theo dạng chuẩn để `15h` và `15:00` là một. Ngày vẫn so nguyên văn.
-  static bool _isKnown(
-    String token,
-    String normalizedSource,
-    Set<String> sourceTimes,
-  ) {
-    if (_timeOnly.hasMatch(token)) {
-      return sourceTimes.contains(_canonicalTime(token));
+enum _Kind { date, time, money, number }
+
+class _FactToken {
+  const _FactToken(
+    this.raw,
+    this.kind, {
+    this.day,
+    this.month,
+    this.year,
+    this.minutes = 0,
+    this.spokenMinutes = 0,
+    this.value = 0,
+  });
+
+  final String raw;
+  final _Kind kind;
+  final int? day;
+  final int? month;
+  final int? year;
+
+  /// Số phút từ 0 giờ, đã tính buổi: "3 giờ chiều" là 15:00.
+  final int minutes;
+
+  /// Số phút đúng như viết: "3 giờ chiều" là 3:00.
+  final int spokenMinutes;
+  final double value;
+
+  bool isSupportedBy(_FactToken source) {
+    switch (kind) {
+      case _Kind.date:
+        return source.kind == _Kind.date &&
+            source.day == day &&
+            (month == null || source.month == month) &&
+            (year == null || source.year == null || source.year == year);
+      case _Kind.time:
+        return source.kind == _Kind.time &&
+            (minutes == source.minutes ||
+                // Câu trả lời không nói buổi: khớp với giờ như trong nguồn.
+                (minutes == spokenMinutes && minutes == source.spokenMinutes));
+      case _Kind.money:
+      case _Kind.number:
+        return (source.kind == _Kind.money || source.kind == _Kind.number) &&
+            source.value == value;
     }
-    return normalizedSource.contains(_normalize(token));
   }
-
-  /// `9h`, `9h30`, `9:30` → `HH:mm`.
-  static String _canonicalTime(String token) {
-    final match = RegExp(
-      r'^(\d{1,2})(?::(\d{2})|h(\d{2})?)$',
-      caseSensitive: false,
-    ).firstMatch(_normalize(token));
-    if (match == null) {
-      return _normalize(token);
-    }
-    final hour = match.group(1)!.padLeft(2, '0');
-    final minute = (match.group(2) ?? match.group(3) ?? '00').padLeft(2, '0');
-    return '$hour:$minute';
-  }
-
-  static String _normalize(String text) =>
-      text.toLowerCase().replaceAll(RegExp(r'\s+'), '');
 }

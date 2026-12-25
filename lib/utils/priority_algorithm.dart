@@ -1,29 +1,9 @@
 import '../models/task_model.dart';
+import 'urgency_words.dart';
 
 enum PriorityStatus { overdue, dueSoon, normal }
 
 class PriorityAlgorithm {
-  static const _urgentKeywords = [
-    'gấp',
-    'gap',
-    'quan trọng',
-    'quan trong',
-    'ngay',
-    'ngày',
-    'hôm nay',
-    'hom nay',
-    'khẩn',
-    'khan',
-    'khẩn cấp',
-    'khan cap',
-    'cần làm ngay',
-    'can lam ngay',
-    'ưu tiên',
-    'uu tien',
-    'ưu tiên cao',
-    'uu tien cao',
-  ];
-
   static PriorityStatus statusFor(TaskModel task, {DateTime? now}) {
     if (task.dueDate == null || task.isCompleted) {
       return PriorityStatus.normal;
@@ -56,12 +36,8 @@ class PriorityAlgorithm {
         }
     }
 
-    final titleLower = task.title.toLowerCase();
-    for (final keyword in _urgentKeywords) {
-      if (titleLower.contains(keyword)) {
-        score += 30;
-        break;
-      }
+    if (UrgencyWords.hasUrgentWord(task.title)) {
+      score += 30;
     }
 
     return score;

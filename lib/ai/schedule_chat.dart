@@ -13,6 +13,7 @@ class ScheduleAction {
     required this.kind,
     required this.title,
     this.dueDate,
+    this.endAt,
     this.taskId,
     this.categoryId,
   });
@@ -20,6 +21,7 @@ class ScheduleAction {
   final ScheduleActionKind kind;
   final String title;
   final DateTime? dueDate;
+  final DateTime? endAt;
   final String? taskId;
 
   /// Danh mục tự đoán từ nội dung khi thêm việc. `null` nghĩa là mặc định.
@@ -96,26 +98,38 @@ class ScheduleChat {
       return _fromCommand(command);
     }
 
-    // 2. Tóm tắt theo tuần hoặc theo số ngày tới.
-    final range = _summaryRange(folded, current);
+    // 2. "Tuần này tôi chi bao nhiêu?" là hỏi chi tiêu, không phải xem lịch.
+    // Chỉ đọc kho dữ liệu khi câu hỏi thật sự cần.
+    late final life = data ?? LifeData.load(tasks, now: current);
+    if (LifeAssistant.isFinanceQuestion(question)) {
+      final answer = LifeAssistant.answerDirectly(question, life);
+      if (answer != null) {
+        return ScheduleReply(text: answer);
+      }
+    }
+
+    // 3. Tóm tắt theo tuần hoặc theo số ngày tới.
+    final range = _asksForSummary(folded)
+        ? _summaryRange(folded, current)
+        : null;
     if (range != null) {
       return ScheduleReply(
         text: rangeSummary(tasks, range.$1, range.$2, now: current),
       );
     }
 
-    // 3. Câu hỏi nhanh: quá hạn, hôm nay, ngày mai, chi tiêu, sức khỏe.
-    final direct = LifeAssistant.answerDirectly(
-      question,
-      data ?? LifeData.load(tasks, now: current),
-    );
+    // 4. Câu hỏi nhanh: quá hạn, hôm nay, ngày mai, chi tiêu, sức khỏe.
+    final direct = LifeAssistant.answerDirectly(question, life);
     if (direct != null) {
       return ScheduleReply(text: direct);
     }
 
-    // 4. Câu không có tiền tố nhưng có thời gian rõ: đề nghị thêm việc.
+    // 5. Câu không có tiền tố nhưng có thời gian rõ: đề nghị thêm việc.
     if (!_looksLikeQuestion(folded)) {
       final parsed = VoiceTaskParser.parse(question, now: current);
+      if (parsed.dueDate == null && parsed.warning != null) {
+        return ScheduleReply(text: _sentence(parsed.warning!));
+      }
       if (parsed.dueDate != null && parsed.title.trim().isEmpty) {
         return ScheduleReply(
           text: 'Bạn muốn thêm việc gì vào ${_shortDate(parsed.dueDate!)}?',
@@ -123,11 +137,16 @@ class ScheduleChat {
       }
       if (parsed.dueDate != null && parsed.title.trim().isNotEmpty) {
         return ScheduleReply(
-          text: 'Thêm "${parsed.title}" lúc ${_formatDate(parsed.dueDate!)}?',
+          text: _withWarning(
+            'Thêm "${parsed.title}" lúc '
+            '${_formatSpan(parsed.dueDate!, parsed.endAt)}?',
+            parsed.warning,
+          ),
           action: ScheduleAction(
             kind: ScheduleActionKind.add,
             title: parsed.title,
             dueDate: parsed.dueDate,
+            endAt: parsed.endAt,
             categoryId: TaskCategorizer.suggest(parsed.title),
           ),
         );
@@ -142,13 +161,18 @@ class ScheduleChat {
       case QuickScheduleAction.add:
         final due = command.dueDate;
         return ScheduleReply(
-          text: due == null
-              ? 'Thêm "${command.title}"?'
-              : 'Thêm "${command.title}" lúc ${_formatDate(due)}?',
+          text: _withWarning(
+            due == null
+                ? 'Thêm "${command.title}"?'
+                : 'Thêm "${command.title}" lúc '
+                      '${_formatSpan(due, command.endAt)}?',
+            command.warning,
+          ),
           action: ScheduleAction(
             kind: ScheduleActionKind.add,
             title: command.title!,
             dueDate: due,
+            endAt: command.endAt,
             categoryId: TaskCategorizer.suggest(command.title!),
           ),
         );
@@ -182,13 +206,18 @@ class ScheduleChat {
         return ScheduleReply(
           text: due == null
               ? 'Chưa nhận ra thời gian mới.'
-              : 'Dời "${task.title}" sang ${_formatDate(due)}?',
+              : _withWarning(
+                  'Dời "${task.title}" sang '
+                  '${_formatSpan(due, command.endAt)}?',
+                  command.warning,
+                ),
           action: due == null
               ? null
               : ScheduleAction(
                   kind: ScheduleActionKind.move,
                   title: task.title,
                   dueDate: due,
+                  endAt: command.endAt,
                   taskId: task.id,
                 ),
         );
@@ -196,6 +225,27 @@ class ScheduleChat {
         return ScheduleReply(text: command.error ?? helpText);
     }
   }
+
+  /// Câu hỏi hoặc câu chỉ nói khoảng thời gian ("lịch tuần sau") là xin tóm tắt.
+  /// Có nội dung khác ("họp khách tuần sau") thì là đặt lịch.
+  static bool _asksForSummary(String folded) =>
+      _looksLikeQuestion(folded) ||
+      folded.replaceAll(_summaryWords, ' ').trim().isEmpty;
+
+  static final _summaryWords = RegExp(
+    r'(?<=^|\s)(?:tuan|nay|toi|sau|ngay|nua|tiep|theo|\d+|hai|ba|bon|nam|bay|tam|'
+    r'chin|muoi|may|lich|viec|cong|tom|tat|xem|cho|cua|minh|trong|cac|co|'
+    r'nhung|ke|hoach|liet|di|het|biet)(?=\s|$)|[^a-z0-9\s]',
+  );
+
+  static String _withWarning(String text, String? warning) =>
+      warning == null ? text : '$text\n${_sentence(warning)}';
+
+  static String _sentence(String text) =>
+      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+
+  static String _formatSpan(DateTime start, DateTime? end) =>
+      end == null ? _formatDate(start) : '${_formatDate(start)}-${_hhmm(end)}';
 
   /// Khoảng thời gian cần tóm tắt, `null` nếu câu không hỏi về tuần hoặc số ngày.
   static (DateTime, DateTime)? _summaryRange(String folded, DateTime now) {

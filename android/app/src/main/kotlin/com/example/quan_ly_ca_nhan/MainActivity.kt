@@ -40,12 +40,31 @@ class MainActivity : FlutterFragmentActivity() {
 							result.error("NO_POLICY_ACCESS", "Chưa cấp quyền Không làm phiền", null)
 						} else {
 							// Chỉ cho phép thông báo ưu tiên; thông báo thường bị chặn.
-							val filter = if (enabled) {
-								NotificationManager.INTERRUPTION_FILTER_PRIORITY
+							// Nhớ chế độ người dùng đang đặt để trả lại đúng như cũ.
+							val preferences = getSharedPreferences("focus_mode", MODE_PRIVATE)
+							if (enabled) {
+								if (!preferences.contains(PREVIOUS_FILTER_KEY)) {
+									preferences.edit()
+										.putInt(PREVIOUS_FILTER_KEY, manager.currentInterruptionFilter)
+										.apply()
+								}
+								manager.setInterruptionFilter(
+									NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+								)
 							} else {
-								NotificationManager.INTERRUPTION_FILTER_ALL
+								val previous = preferences.getInt(
+									PREVIOUS_FILTER_KEY,
+									NotificationManager.INTERRUPTION_FILTER_ALL,
+								)
+								preferences.edit().remove(PREVIOUS_FILTER_KEY).apply()
+								manager.setInterruptionFilter(
+									if (previous == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+										NotificationManager.INTERRUPTION_FILTER_ALL
+									} else {
+										previous
+									},
+								)
 							}
-							manager.setInterruptionFilter(filter)
 							result.success(true)
 						}
 					}
@@ -78,19 +97,7 @@ class MainActivity : FlutterFragmentActivity() {
 						GmailNotificationListener.readCached(this),
 					)
 
-					"getWatchedPackages" -> result.success(
-						GmailNotificationListener.watchedPackages(this).toList(),
-					)
-
-					"setWatchedPackages" -> {
-						val packages = call.argument<List<String>>("packages").orEmpty()
-						GmailNotificationListener.setWatchedPackages(this, packages)
-						result.success(null)
-					}
-
-					"rescanNotifications" -> result.success(GmailNotificationListener.rescan())
-
-					"rescanAllNotifications" -> result.success(GmailNotificationListener.rescanAll())
+					"scanNotifications" -> result.success(GmailNotificationListener.scan(this))
 
 					"clearGmailNotifications" -> {
 						GmailNotificationListener.clearCached(this)
@@ -141,6 +148,7 @@ class MainActivity : FlutterFragmentActivity() {
 	}
 
 	companion object {
+		private const val PREVIOUS_FILTER_KEY = "previous_interruption_filter"
 		private const val CHANNEL = "quan_ly_ca_nhan/gmail_notifications"
 		private const val HOME_WIDGET_CHANNEL = "quan_ly_ca_nhan/home_widget"
 	}

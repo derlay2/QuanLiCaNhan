@@ -148,9 +148,7 @@ void main() {
   });
 
   test('ngu canh chi tieu co so thang truoc, thu nhap, con lai va top 3', () {
-    final context = LifeAssistant.financeContext(
-      data(budget: 500000),
-    );
+    final context = LifeAssistant.financeContext(data(budget: 500000));
 
     expect(context, contains('Chi tiêu tháng này: ${formatMoney(280000)}.'));
     expect(context, contains('Chi tiêu tháng trước: ${formatMoney(999000)}.'));
@@ -158,7 +156,9 @@ void main() {
     expect(context, contains('Chi hôm nay: ${formatMoney(50000)}.'));
     expect(
       context,
-      contains('Ngân sách tháng: ${formatMoney(500000)}, còn lại ${formatMoney(220000)}.'),
+      contains(
+        'Ngân sách tháng: ${formatMoney(500000)}, còn lại ${formatMoney(220000)}.',
+      ),
     );
     expect(
       context,
@@ -181,15 +181,15 @@ void main() {
   test('ngu canh suc khoe co BMI, so buoi tap va lich hom nay', () {
     final context = LifeAssistant.healthContext(data(health: profile));
 
-    expect(context, contains('BMI tham khảo: ${profile.bmi.toStringAsFixed(1)} ('));
+    expect(
+      context,
+      contains('BMI tham khảo: ${profile.bmi.toStringAsFixed(1)} ('),
+    );
     expect(context, contains('Buổi tập tuần này: 0/'));
     expect(context, contains('Hôm nay:'));
   });
 
   test('ngu canh suc khoe khi chua co ho so', () {
-    expect(
-      LifeAssistant.healthContext(data()),
-      'Sức khỏe: chưa có hồ sơ.',
-    );
+    expect(LifeAssistant.healthContext(data()), 'Sức khỏe: chưa có hồ sơ.');
   });
 }

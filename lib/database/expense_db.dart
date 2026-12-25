@@ -3,6 +3,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 
 import 'secure_boxes.dart';
 import '../models/expense_model.dart';
+import '../utils/sync_clock.dart';
 
 /// Kho thu chi trên máy (Hive), tách riêng theo tài khoản giống [LocalDb].
 /// Đồng bộ lên mạng được gắn vào qua [onChanged] và [onDeleted].
@@ -16,7 +17,7 @@ class ExpenseDb {
 
   /// Gọi sau mỗi thay đổi do người dùng tạo ra trên máy này.
   static void Function(ExpenseModel expense)? onChanged;
-  static void Function(String id)? onDeleted;
+  static void Function(String id, DateTime deletedAt)? onDeleted;
 
   /// Tăng lên sau mọi thay đổi (trên máy hoặc từ đồng bộ) để giao diện tải lại.
   static final ValueNotifier<int> changes = ValueNotifier(0);
@@ -69,7 +70,8 @@ class ExpenseDb {
       if (_box.containsKey(expense.id)) {
         continue;
       }
-      final copy = expense.copy()..updatedAt = DateTime.now();
+      final copy = expense.copy()
+        ..updatedAt = SyncClock.next(expense.id, expense.updatedAt);
       await _box.put(copy.id, copy);
       onChanged?.call(copy);
     }
@@ -122,13 +124,19 @@ class ExpenseDb {
   static Future<void> restore(ExpenseModel expense) => _save(expense);
 
   static Future<void> delete(String id) async {
+    final expense = _box.get(id);
     await _box.delete(id);
-    onDeleted?.call(id);
+    if (expense != null) {
+      onDeleted?.call(
+        id,
+        SyncClock.next(id, expense.updatedAt ?? expense.createdAt),
+      );
+    }
     changes.value++;
   }
 
   static Future<void> _save(ExpenseModel expense) async {
-    expense.updatedAt = DateTime.now();
+    expense.updatedAt = SyncClock.next(expense.id, expense.updatedAt);
     await _box.put(expense.id, expense);
     onChanged?.call(expense);
     changes.value++;

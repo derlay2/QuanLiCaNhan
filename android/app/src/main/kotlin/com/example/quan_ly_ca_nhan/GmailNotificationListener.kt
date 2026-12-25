@@ -3,6 +3,7 @@ package com.example.quan_ly_ca_nhan
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -23,48 +24,27 @@ class GmailNotificationListener : NotificationListenerService() {
         super.onDestroy()
     }
 
-    /// Quét lại các thông báo đang hiện trên thanh thông báo, chỉ lấy app được theo dõi.
-    /// Trùng với bản đã lưu thì thay thế, không tạo bản sao.
-    fun rescanActive(): Int {
-        val active = activeNotifications ?: return 0
-        val watched = watchedPackages(this)
-        var count = 0
-        for (sbn in active) {
-            if (sbn.packageName !in watched) continue
-            if (saveRecord(sbn)) count++
-        }
-        return count
+    /// Lấy mọi thông báo đang hiện trên thanh thông báo, của tất cả ứng dụng trừ
+    /// chính app này. Chỉ chạy khi người dùng bấm nút cập nhật: lớp này cố ý không
+    /// có `onNotificationPosted`, nên thông báo mới đến không tự được lưu.
+    private fun scanActive(): Map<String, Int> {
+        val active = activeNotifications.orEmpty().filter { it.packageName != packageName }
+        val records = active.mapNotNull(::toRecord)
+        val kept = records.filterNot(::isOtp)
+        if (kept.isNotEmpty()) merge(kept)
+        return mapOf(
+            "saved" to kept.size,
+            "apps" to kept.map { it.getString("packageName") }.toSet().size,
+            "skippedOtp" to records.size - kept.size,
+        )
     }
 
-    /// Lấy mọi thông báo đang hiện, từ bất kỳ app nào. Các app vừa lấy được
-    /// thêm vào danh sách theo dõi để những thông báo sau của chúng cũng được lưu.
-    fun rescanAllActive(): Int {
-        val active = activeNotifications ?: return 0
-        var count = 0
-        val packages = mutableSetOf<String>()
-        for (sbn in active) {
-            if (saveRecord(sbn)) {
-                count++
-                packages += sbn.packageName
-            }
-        }
-        if (packages.isNotEmpty()) {
-            setWatchedPackages(this, watchedPackages(this) + packages)
-        }
-        return count
-    }
-
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName !in watchedPackages(this)) return
-        saveRecord(sbn)
-    }
-
-    /// Lưu một thông báo. Trả về false nếu bỏ qua (thông báo nhóm, trống hoặc đã có).
-    private fun saveRecord(sbn: StatusBarNotification): Boolean {
+    /// Trả về null nếu bỏ qua (thông báo nhóm hoặc không có nội dung).
+    private fun toRecord(sbn: StatusBarNotification): JSONObject? {
         // Gmail đăng thêm thông báo tổng hợp cho nhóm; bỏ qua để không lưu trùng email.
-        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
 
-        val extras = sbn.notification.extras ?: return false
+        val extras = sbn.notification.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
             ?.map { it.toString().trim() }
@@ -77,53 +57,47 @@ class GmailNotificationListener : NotificationListenerService() {
             extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty(),
         ).firstOrNull { it.isNotEmpty() }.orEmpty()
 
-        if (title.isEmpty() && body.isEmpty()) return false
+        if (title.isEmpty() && body.isEmpty()) return null
 
-        val record = JSONObject()
+        return JSONObject()
             .put("id", sbn.key)
             .put("title", title.take(MAX_FIELD_LENGTH))
             .put("body", body.take(MAX_FIELD_LENGTH))
             .put("receivedAt", sbn.postTime)
             .put("packageName", sbn.packageName)
+            .put("appName", appName(sbn))
+    }
 
-        synchronized(cacheLock) {
-            val preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-            val existing = JSONArray(preferences.getString(RECORDS_KEY, "[]"))
-            val retained = JSONArray()
-            val cutoff = System.currentTimeMillis() - RETENTION_MS
+    /// Tên hiển thị của ứng dụng gửi thông báo, rỗng nếu Android không cho biết.
+    private fun appName(sbn: StatusBarNotification): String = try {
+        @Suppress("DEPRECATION")
+        val info = sbn.notification.extras.getParcelable<ApplicationInfo>("android.appInfo")
+            ?: packageManager.getApplicationInfo(sbn.packageName, 0)
+        packageManager.getApplicationLabel(info).toString().takeIf { it != sbn.packageName }.orEmpty()
+    } catch (_: Exception) {
+        ""
+    }
 
-            for (index in 0 until existing.length()) {
-                val item = existing.optJSONObject(index) ?: continue
-                val sameEmail = item.optString("title") == title &&
-                    item.optString("body").take(OPENING_LENGTH) == body.take(OPENING_LENGTH)
-                if (item.optLong("receivedAt") < cutoff ||
-                    item.optString("id") == sbn.key ||
-                    sameEmail
-                ) {
-                    continue
-                }
-                retained.put(item)
-            }
-            retained.put(record)
-
-            val bounded = JSONArray()
-            val startIndex = (retained.length() - MAX_RECORDS).coerceAtLeast(0)
-            for (index in startIndex until retained.length()) {
-                bounded.put(retained.getJSONObject(index))
-            }
-            preferences.edit().putString(RECORDS_KEY, bounded.toString()).apply()
-        }
-        return true
+    /// Gộp vào bản đã lưu. Trùng thì thay thế, không tạo bản sao.
+    private fun merge(records: List<JSONObject>) = synchronized(cacheLock) {
+        val preferences = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val existing = JSONArray(preferences.getString(RECORDS_KEY, "[]"))
+        val ids = records.map { it.getString("id") }.toSet()
+        val contents = records.map(::contentKey).toSet()
+        val retained = (0 until existing.length())
+            .mapNotNull(existing::optJSONObject)
+            .filter { isStorable(it) && it.optString("id") !in ids && contentKey(it) !in contents }
+        val bounded = (retained + records).takeLast(MAX_RECORDS)
+        preferences.edit()
+            .putString(RECORDS_KEY, JSONArray(bounded).toString())
+            // Danh sách theo dõi của bản cũ, nay không còn dùng.
+            .remove("watched_packages")
+            .apply()
     }
 
     companion object {
-        const val GMAIL_PACKAGE = "com.google.android.gm"
-        const val ZALO_PACKAGE = "com.zing.zalo"
-        const val MESSAGES_PACKAGE = "com.google.android.apps.messaging"
-        private val DEFAULT_PACKAGES = setOf(GMAIL_PACKAGE, ZALO_PACKAGE, MESSAGES_PACKAGE)
         private const val PREFERENCES = "gmail_notification_cache"
         private const val RECORDS_KEY = "records"
-        private const val WATCHED_KEY = "watched_packages"
         private const val MAX_RECORDS = 500
         private const val MAX_FIELD_LENGTH = 5000
         private const val OPENING_LENGTH = 80
@@ -133,11 +107,25 @@ class GmailNotificationListener : NotificationListenerService() {
         @Volatile
         private var instance: GmailNotificationListener? = null
 
-        /// Trả về số thông báo đã quét, hoặc -1 nếu listener chưa kết nối.
-        fun rescan(): Int = instance?.rescanActive() ?: -1
+        /// Kết quả quét, hoặc null nếu Android chưa kết nối dịch vụ. Khi đó yêu cầu
+        /// kết nối lại để lần bấm sau dùng được.
+        fun scan(context: Context): Map<String, Int>? {
+            val listener = instance
+            if (listener == null && hasAccess(context)) {
+                requestRebind(ComponentName(context, GmailNotificationListener::class.java))
+            }
+            return listener?.scanActive()
+        }
 
-        /// Lấy mọi thông báo đang hiện từ mọi app. Trả về số đã lấy, hoặc -1 nếu chưa kết nối.
-        fun rescanAll(): Int = instance?.rescanAllActive() ?: -1
+        private fun contentKey(item: JSONObject) =
+            item.optString("title") to item.optString("body").take(OPENING_LENGTH)
+
+        private fun isOtp(item: JSONObject) =
+            OtpFilter.isOtp(item.optString("title"), item.optString("body"))
+
+        /// Còn hạn lưu và không phải mã OTP (bản app cũ có thể đã lưu mã OTP).
+        private fun isStorable(item: JSONObject) =
+            item.optLong("receivedAt") >= System.currentTimeMillis() - RETENTION_MS && !isOtp(item)
 
         fun hasAccess(context: Context): Boolean {
             val component = ComponentName(context, GmailNotificationListener::class.java)
@@ -152,12 +140,11 @@ class GmailNotificationListener : NotificationListenerService() {
         fun readCached(context: Context): List<Map<String, Any>> = synchronized(cacheLock) {
             val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             val records = JSONArray(preferences.getString(RECORDS_KEY, "[]"))
-            val cutoff = System.currentTimeMillis() - RETENTION_MS
             val retained = JSONArray()
             buildList {
                 for (index in 0 until records.length()) {
                     val item = records.optJSONObject(index) ?: continue
-                    if (item.optLong("receivedAt") < cutoff) continue
+                    if (!isStorable(item)) continue
                     retained.put(item)
                     add(
                         mapOf(
@@ -166,6 +153,7 @@ class GmailNotificationListener : NotificationListenerService() {
                             "body" to item.optString("body"),
                             "receivedAt" to item.optLong("receivedAt"),
                             "packageName" to item.optString("packageName"),
+                            "appName" to item.optString("appName"),
                         ),
                     )
                 }
@@ -173,21 +161,6 @@ class GmailNotificationListener : NotificationListenerService() {
                     preferences.edit().putString(RECORDS_KEY, retained.toString()).apply()
                 }
             }
-        }
-
-        /// Các app được phép lưu thông báo. Mặc định chỉ có Gmail; người dùng
-        /// bật thêm app khác trong màn hình trợ lý.
-        fun watchedPackages(context: Context): Set<String> {
-            val saved = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .getStringSet(WATCHED_KEY, null)
-            return saved?.toSet() ?: DEFAULT_PACKAGES
-        }
-
-        fun setWatchedPackages(context: Context, packages: Collection<String>) {
-            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .edit()
-                .putStringSet(WATCHED_KEY, packages.toSet())
-                .apply()
         }
 
         fun clearCached(context: Context) {

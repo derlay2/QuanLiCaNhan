@@ -9,6 +9,7 @@ import '../models/task_model.dart';
 import '../services/local_assistant_llm.dart';
 import '../utils/app_log.dart';
 import '../utils/expense_options.dart';
+import '../widgets/model_download_dialog.dart';
 
 /// Hỏi đáp về công việc. Câu hỏi cố định được trả lời bằng luật; các câu khác
 /// do trợ lý trên máy trả lời. Model trả JSON, code kiểm tra trước khi hiển thị.
@@ -82,9 +83,20 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     }
 
     try {
-      final context = LifeAssistant.contextFor(data, question);
+      if (!await confirmModelDownload(context)) {
+        if (mounted) {
+          setState(
+            () => reply.text =
+                'Câu này cần trợ lý trên máy, hiện chưa được tải. Bạn vẫn có '
+                'thể hỏi: “việc quá hạn”, “hôm nay có việc gì”, “nên làm gì '
+                'trước”.',
+          );
+        }
+        return;
+      }
+      final prompt = LifeAssistant.contextFor(data, question);
       final raw = await LocalAssistantLlm.replyAll(
-        AssistantPlanner.promptFor(question, context, data.now),
+        AssistantPlanner.promptFor(question, prompt, data.now),
         instruction: AssistantPlanner.instruction,
       );
       if (!mounted) {
@@ -92,7 +104,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       }
       final plan = AssistantPlanner.resolve(
         raw: raw,
-        source: '$context\n$question',
+        source: '$prompt\n$question',
         tasks: widget.tasks,
         question: question,
       );
@@ -146,6 +158,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
             await LocalDb.createTask(
               title: action.title,
               dueDate: action.dueDate,
+              endAt: action.endAt,
               categoryId: action.categoryId ?? 'work',
             );
             done = 'Đã thêm "${action.title}".';
@@ -153,6 +166,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
             await LocalDb.updateTask(
               id: action.taskId!,
               dueDate: action.dueDate,
+              endAt: action.endAt,
             );
             done = 'Đã dời "${action.title}".';
           case ScheduleActionKind.cancel:

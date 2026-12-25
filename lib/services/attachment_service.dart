@@ -6,10 +6,19 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/task_model.dart';
 
+/// Tệp vừa chọn: các bản sao đã lưu và tên những tệp bị từ chối vì quá lớn.
+class PickedAttachments {
+  const PickedAttachments({required this.paths, required this.tooLarge});
+
+  final List<String> paths;
+  final List<String> tooLarge;
+}
+
 class AttachmentService {
   AttachmentService._();
 
-  static const _maxDownloadBytes = 25 * 1024 * 1024;
+  /// Khớp giới hạn trong `storage.rules`.
+  static const maxBytes = 25 * 1024 * 1024;
 
   static const _imageExtensions = {
     'jpg',
@@ -38,16 +47,20 @@ class AttachmentService {
 
   /// Cho người dùng chọn tệp và sao chép vào thư mục của ứng dụng, vì tệp
   /// do trình chọn trả về có thể là tệp tạm và bị hệ điều hành xóa.
-  static Future<List<String>> pickAndStore({bool imagesOnly = false}) async {
+  /// Tệp quá [maxBytes] bị bỏ ngay, vì máy chủ sẽ từ chối nó.
+  static Future<PickedAttachments> pickAndStore({
+    bool imagesOnly = false,
+  }) async {
     final picked = await FilePicker.pickFiles(
       type: imagesOnly ? FileType.image : FileType.any,
     );
     if (picked.isEmpty) {
-      return const [];
+      return const PickedAttachments(paths: [], tooLarge: []);
     }
 
     final directory = await _attachmentDirectory();
     final stored = <String>[];
+    final tooLarge = <String>[];
     for (final file in picked) {
       final target = File(
         '${directory.path}${Platform.pathSeparator}'
@@ -56,9 +69,14 @@ class AttachmentService {
       final sink = target.openWrite();
       await sink.addStream(file.readAsByteStream());
       await sink.close();
+      if (await target.length() > maxBytes) {
+        await target.delete();
+        tooLarge.add(file.name);
+        continue;
+      }
       stored.add(target.path);
     }
-    return stored;
+    return PickedAttachments(paths: stored, tooLarge: tooLarge);
   }
 
   static Future<void> deleteFiles(Iterable<String> paths) async {
@@ -70,48 +88,58 @@ class AttachmentService {
     }
   }
 
-  static Future<void> uploadPending(TaskModel task, String userId) async {
-    final storagePaths = List<String>.generate(
-      task.attachments.length,
-      (index) => index < task.attachmentStoragePaths.length
-          ? task.attachmentStoragePaths[index]
-          : '',
-    );
+  /// Còn tệp trên máy chưa được tải lên.
+  static bool hasPendingUpload(TaskModel task) =>
+      _pendingPaths(task).any((path) => File(path).existsSync());
 
+  static Iterable<String> _pendingPaths(TaskModel task) sync* {
     for (var index = 0; index < task.attachments.length; index++) {
-      if (storagePaths[index].isNotEmpty) {
-        continue;
+      final uploaded =
+          index < task.attachmentStoragePaths.length &&
+          task.attachmentStoragePaths[index].isNotEmpty;
+      if (!uploaded && task.attachments[index].isNotEmpty) {
+        yield task.attachments[index];
       }
-
-      final localPath = task.attachments[index];
-      final file = File(localPath);
-      if (localPath.isEmpty || !await file.exists()) {
-        continue;
-      }
-
-      final name = localPath.split(RegExp(r'[\\/]')).last;
-      final remotePath = 'users/$userId/tasks/${task.id}/$name';
-      await FirebaseStorage.instance.ref(remotePath).putFile(file);
-      storagePaths[index] = remotePath;
-    }
-
-    task.attachmentStoragePaths = storagePaths;
-    if (task.isInBox) {
-      await task.save();
     }
   }
 
-  static Future<void> deleteRemoteFiles(Iterable<String> storagePaths) async {
-    for (final storagePath in storagePaths) {
-      if (storagePath.isEmpty) {
+  /// Tải các tệp còn thiếu. Một tệp lỗi không chặn các tệp còn lại; trả về
+  /// đường dẫn trên máy chủ theo đường dẫn trên máy, và lỗi đầu tiên gặp phải.
+  static Future<({Map<String, String> uploaded, Object? error})> uploadPending(
+    TaskModel task,
+    String userId,
+  ) async {
+    final uploaded = <String, String>{};
+    Object? firstError;
+    for (final localPath in _pendingPaths(task).toList()) {
+      final file = File(localPath);
+      if (!await file.exists()) {
         continue;
       }
+      if (await file.length() > maxBytes) {
+        firstError ??=
+            'Tệp "${fileName(localPath)}" lớn hơn 25 MB nên chỉ '
+            'lưu trên máy này.';
+        continue;
+      }
+      final name = localPath.split(RegExp(r'[\\/]')).last;
+      final remotePath = 'users/$userId/tasks/${task.id}/$name';
       try {
-        await FirebaseStorage.instance.ref(storagePath).delete();
-      } on FirebaseException catch (error) {
-        if (error.code != 'object-not-found') {
-          rethrow;
-        }
+        await FirebaseStorage.instance.ref(remotePath).putFile(file);
+        uploaded[localPath] = remotePath;
+      } catch (error) {
+        firstError ??= error;
+      }
+    }
+    return (uploaded: uploaded, error: firstError);
+  }
+
+  static Future<void> deleteRemoteFile(String storagePath) async {
+    try {
+      await FirebaseStorage.instance.ref(storagePath).delete();
+    } on FirebaseException catch (error) {
+      if (error.code != 'object-not-found') {
+        rethrow;
       }
     }
   }
@@ -155,7 +183,7 @@ class AttachmentService {
         try {
           final bytes = await FirebaseStorage.instance
               .ref(storagePath)
-              .getData(_maxDownloadBytes);
+              .getData(maxBytes);
           if (bytes != null) {
             await file.writeAsBytes(bytes, flush: true);
           }

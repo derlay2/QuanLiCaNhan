@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -6,10 +7,12 @@ import 'package:hive_flutter/hive_flutter.dart';
 import '../database/secure_boxes.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
+import '../services/habit_repository.dart';
 import '../services/home_widget_service.dart';
 import '../services/notification_service.dart';
 import '../services/settings_service.dart';
 import '../utils/priority_algorithm.dart';
+import '../utils/sync_clock.dart';
 import '../utils/task_options.dart';
 
 /// Kho dữ liệu trên máy (Hive) - nguồn dữ liệu chính của ứng dụng, hoạt động
@@ -24,7 +27,11 @@ class LocalDb {
 
   /// Gọi sau mỗi thay đổi do người dùng tạo ra trên máy này.
   static void Function(TaskModel task)? onTaskChanged;
-  static void Function(String id, List<String> attachmentStoragePaths)?
+  static void Function(
+    String id,
+    List<String> attachmentStoragePaths,
+    DateTime deletedAt,
+  )?
   onTaskDeleted;
 
   /// Tăng lên khi dữ liệu thay đổi từ nơi khác (đồng bộ) để giao diện tải lại.
@@ -62,15 +69,28 @@ class LocalDb {
   static void wipeOnSwitch(String uid) => _wipeOnSwitchUserId = uid;
 
   static Future<void> switchUser(String? userId) async {
+    await SettingsService.switchUser(userId);
+    await HabitRepository.switchUser(
+      userId,
+      canClaimLegacy: userId != null || SettingsService.guestMode.value,
+    );
     if (_userId == userId && SecureBoxes.isOpen(_taskBoxName)) {
       return;
     }
 
+    final previousUserId = _userId;
+    final wipePrevious =
+        previousUserId != null && previousUserId == _wipeOnSwitchUserId;
     if (SecureBoxes.isOpen(_taskBoxName)) {
+      if (wipePrevious) {
+        // Tệp đính kèm nằm ngoài box Hive nên phải xóa riêng.
+        await AttachmentService.deleteFiles([
+          for (final task in _taskBox.values) ...task.attachments,
+        ]);
+      }
       await SecureBoxes.box<TaskModel>(_taskBoxName).close();
     }
-    final previousUserId = _userId;
-    if (previousUserId != null && previousUserId == _wipeOnSwitchUserId) {
+    if (wipePrevious) {
       await Hive.deleteBoxFromDisk(SecureBoxes.encryptedName(_taskBoxName));
       _wipeOnSwitchUserId = null;
     }
@@ -99,7 +119,8 @@ class LocalDb {
       if (_taskBox.containsKey(task.id)) {
         continue;
       }
-      final copy = task.copy()..updatedAt = DateTime.now();
+      final copy = task.copy()
+        ..updatedAt = SyncClock.next(task.id, task.updatedAt);
       await _taskBox.put(copy.id, copy);
       onTaskChanged?.call(copy);
     }
@@ -121,6 +142,7 @@ class LocalDb {
         existingStoragePaths:
             existing?.attachmentStoragePaths ?? const <String>[],
       );
+      _keepPendingAttachments(from: existing, into: task);
     } else {
       task.attachments = existing?.attachments ?? <String>[];
       task.attachmentStoragePaths =
@@ -130,6 +152,49 @@ class LocalDb {
     await _taskBox.put(task.id, task);
     _publishWidget();
     await NotificationService.scheduleForTask(task);
+  }
+
+  /// Bản từ máy khác chưa biết các tệp đang chờ tải lên ở máy này: giữ chúng lại.
+  static void _keepPendingAttachments({
+    required TaskModel? from,
+    required TaskModel into,
+  }) {
+    if (from == null) {
+      return;
+    }
+    for (var index = 0; index < from.attachments.length; index++) {
+      final uploaded =
+          index < from.attachmentStoragePaths.length &&
+          from.attachmentStoragePaths[index].isNotEmpty;
+      final path = from.attachments[index];
+      if (!uploaded && path.isNotEmpty && !into.attachments.contains(path)) {
+        into.attachments = [...into.attachments, path];
+        into.attachmentStoragePaths = [...into.attachmentStoragePaths, ''];
+      }
+    }
+  }
+
+  /// Gắn đường dẫn trên máy chủ cho các tệp vừa tải xong. [uploaded] là đường
+  /// dẫn trên máy -> trên máy chủ. Không kích hoạt [onTaskChanged].
+  static Future<TaskModel?> attachUploadedFiles(
+    String id,
+    Map<String, String> uploaded,
+  ) async {
+    final task = _taskBox.get(id);
+    if (task == null) {
+      return null;
+    }
+    task.attachmentStoragePaths = [
+      for (var index = 0; index < task.attachments.length; index++)
+        uploaded[task.attachments[index]] ??
+            (index < task.attachmentStoragePaths.length
+                ? task.attachmentStoragePaths[index]
+                : ''),
+    ];
+    // Máy khác chỉ nhận bản có mốc mới hơn, nên gắn tệp cũng là một thay đổi.
+    task.updatedAt = SyncClock.next(id, task.updatedAt);
+    await _taskBox.put(id, task);
+    return task;
   }
 
   /// Xóa theo yêu cầu từ máy khác. Không kích hoạt [onTaskDeleted].
@@ -152,7 +217,7 @@ class LocalDb {
   }
 
   static Future<void> _saveChanged(TaskModel task) async {
-    task.updatedAt = DateTime.now();
+    task.updatedAt = SyncClock.next(task.id, task.updatedAt);
     await _taskBox.put(task.id, task);
     _publishWidget();
     onTaskChanged?.call(task);
@@ -212,10 +277,11 @@ class LocalDb {
     String historyDescription = 'Tạo công việc',
     bool? useAlarm,
     DateTime? endAt,
+    String? id,
   }) async {
     final now = DateTime.now();
     final task = TaskModel(
-      id: now.microsecondsSinceEpoch.toString(),
+      id: id ?? now.microsecondsSinceEpoch.toString(),
       title: title.trim(),
       createdAt: now,
       dueDate: dueDate,
@@ -267,14 +333,16 @@ class LocalDb {
       task.title = title.trim();
       changes.add('tiêu đề');
     }
+    final oldDueDate = task.dueDate;
     final newDueDate = clearDueDate ? null : (dueDate ?? task.dueDate);
     if (newDueDate != task.dueDate) {
       task.dueDate = newDueDate;
       changes.add(newDueDate == null ? 'bỏ hạn chót' : 'hạn chót');
     }
+    // Chỉ đổi giờ bắt đầu: giờ kết thúc dời theo để giữ nguyên thời lượng.
     final newEndAt = clearEndAt || newDueDate == null
         ? null
-        : (endAt ?? task.endAt);
+        : (endAt ?? shiftedEnd(oldDueDate, task.endAt, newDueDate));
     if (newEndAt != task.endAt) {
       task.endAt = newEndAt;
       changes.add('giờ kết thúc');
@@ -337,6 +405,18 @@ class LocalDb {
     await NotificationService.scheduleForTask(task);
   }
 
+  /// Giờ kết thúc mới khi giờ bắt đầu đổi từ [oldStart] sang [newStart].
+  static DateTime? shiftedEnd(
+    DateTime? oldStart,
+    DateTime? oldEnd,
+    DateTime newStart,
+  ) {
+    if (oldStart == null || oldEnd == null || !oldEnd.isAfter(oldStart)) {
+      return null;
+    }
+    return newStart.add(oldEnd.difference(oldStart));
+  }
+
   static Future<void> toggleCompleted(String id) async {
     final task = _taskBox.get(id);
     if (task == null) {
@@ -370,6 +450,8 @@ class LocalDb {
               .toList(),
           historyDescription: 'Tạo từ lần lặp trước',
           useAlarm: task.useAlarm,
+          endAt: shiftedEnd(task.dueDate, task.endAt, nextDueDate),
+          id: nextOccurrenceId(task.id, nextDueDate),
         );
         task.nextTaskId = nextTask.id;
       }
@@ -386,6 +468,13 @@ class LocalDb {
     task.priorityScore = PriorityAlgorithm.calculatePriority(task);
     await _saveChanged(task);
     await NotificationService.scheduleForTask(task);
+  }
+
+  /// Mã của lần lặp kế tiếp, suy ra từ lần trước và ngày hẹn. Hai máy cùng hoàn
+  /// thành một việc khi mất mạng sẽ tạo ra cùng một bản ghi thay vì hai.
+  static String nextOccurrenceId(String previousId, DateTime dueDate) {
+    final series = previousId.split('-r').first;
+    return '$series-r${dueDate.millisecondsSinceEpoch ~/ 60000}';
   }
 
   static const _maxHistoryEntries = 50;
@@ -432,11 +521,24 @@ class LocalDb {
     _publishWidget();
     await NotificationService.cancelForTask(id);
     if (task != null) {
-      onTaskDeleted?.call(id, List.of(task.attachmentStoragePaths));
+      onTaskDeleted?.call(
+        id,
+        List.of(task.attachmentStoragePaths),
+        SyncClock.next(id, task.updatedAt ?? task.createdAt),
+      );
     }
   }
 
+  /// Hoàn tác xóa. Lệnh xóa đã dọn tệp trên máy chủ, nên tệp còn trên máy phải
+  /// được tải lại.
   static Future<void> restoreTask(TaskModel task) async {
+    task.attachmentStoragePaths = [
+      for (var index = 0; index < task.attachments.length; index++)
+        File(task.attachments[index]).existsSync() ||
+                index >= task.attachmentStoragePaths.length
+            ? ''
+            : task.attachmentStoragePaths[index],
+    ];
     await _saveChanged(task);
     await NotificationService.scheduleForTask(task);
   }

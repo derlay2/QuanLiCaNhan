@@ -15,7 +15,7 @@ void main() {
     );
   }
 
-  test('chi lay thong bao Gmail trong 7 ngay va sap xep moi truoc', () {
+  test('chi lay thong bao trong 7 ngay va sap xep moi truoc', () {
     final digest = GmailNotificationDigest.create([
       notification('old', 8, 'Cũ'),
       notification('yesterday', 1, 'Hôm qua'),
@@ -26,24 +26,31 @@ void main() {
     expect(digest.highlights.map((item) => item.id), ['today', 'yesterday']);
   });
 
-  test('loai notification khong phai Gmail va dedupe theo key', () {
+  test('lay moi app, loc theo app khi duoc chon va dedupe theo key', () {
     final gmail = notification('same-key', 1, 'Thư mới');
     final duplicate = notification('same-key', 0, 'Thư mới cập nhật');
     final otherApp = GmailNotification(
       id: 'other',
       title: 'Tin nhắn',
-      body: 'Không lấy',
+      body: 'Chào bạn',
       receivedAt: now,
       packageName: 'com.example.chat',
+      appName: 'Chat',
     );
+    final source = [gmail, duplicate, otherApp];
 
-    final digest = GmailNotificationDigest.create([
-      gmail,
-      duplicate,
-      otherApp,
-    ], now: now);
+    final all = GmailNotificationDigest.create(source, now: now);
+    expect(all.count, 2);
+    expect(NotificationSource.of(all.notifications).map((s) => s.label), {
+      'Gmail',
+      'Chat',
+    });
 
-    expect(digest.count, 1);
-    expect(digest.highlights.single.title, 'Thư mới cập nhật');
+    final filtered = GmailNotificationDigest.create(
+      source,
+      now: now,
+      packages: {'com.google.android.gm'},
+    );
+    expect(filtered.highlights.single.title, 'Thư mới cập nhật');
   });
 }

@@ -1,11 +1,37 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Mỗi người chỉ đọc/ghi được công việc và thu chi của chính mình.
+    // Mỗi người chỉ đọc/ghi công việc và thu chi của chính mình.
     match /users/{userId}/{collection}/{docId} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == userId
-        && collection in ['tasks', 'expenses'];
+      function ownerOfCollection() {
+        return request.auth != null
+          && request.auth.uid == userId
+          && collection in ['tasks', 'expenses'];
+      }
+
+      // Không cho bản cũ ghi đè bản mới: bản gửi lên phải có updatedAt không
+      // nhỏ hơn updatedAt đang lưu trên máy chủ. Máy bị đưa vào hàng đợi lúc
+      // offline sẽ bị từ chối, và nhận lại bản mới qua listener.
+      function notOlderThanStored() {
+        return resource == null
+          || request.resource.data.updatedAt >= resource.data.get('updatedAt', 0)
+          // Bản đang lưu mang mốc tương lai (ghi từ trước khi có giới hạn dưới
+          // đây) không được khóa bản ghi mãi mãi.
+          || resource.data.get('updatedAt', 0) > latestAllowed();
+      }
+
+      // Máy có đồng hồ chạy nhanh không được đặt mốc quá xa trong tương lai, vì
+      // mốc đó sẽ thắng mọi chỉnh sửa đúng giờ của máy khác. Cho lệch 5 phút.
+      function latestAllowed() {
+        return request.time.toMillis() + 5 * 60 * 1000;
+      }
+
+      allow read: if ownerOfCollection();
+      allow create, update: if ownerOfCollection()
+        && request.resource.data.updatedAt is int
+        && request.resource.data.updatedAt <= latestAllowed()
+        && notOlderThanStored();
+      allow delete: if ownerOfCollection();
     }
   }
 }

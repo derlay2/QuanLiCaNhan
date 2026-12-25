@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../database/secure_boxes.dart';
+import '../database/user_scoped_box.dart';
 import 'habit_streak.dart';
 
 /// Một thói quen lặp lại hằng ngày. Tách biệt với công việc đột xuất.
@@ -19,21 +20,31 @@ class Habit {
   int streakOn(DateTime day) => habitCurrentStreak(days, day);
 }
 
-/// Lưu thói quen trong hộp Hive mã hóa. Mỗi thói quen là một mục có khóa là id.
+/// Lưu thói quen trong hộp Hive mã hóa, riêng cho từng tài khoản. Mỗi thói quen
+/// là một mục có khóa là id. Thói quen chưa được đồng bộ lên mạng.
 class HabitRepository {
   HabitRepository._();
 
-  static const _boxName = 'habits';
+  /// Box dùng chung cho mọi tài khoản của phiên bản cũ.
+  static const _legacyBoxName = 'habits';
+  static final _scoped = UserScopedBox('habits');
 
   /// Danh sách thói quen, sắp theo thời điểm tạo.
   static final ValueNotifier<List<Habit>> habits = ValueNotifier(const []);
 
-  static Box<dynamic> get _box => SecureBoxes.box<dynamic>(_boxName);
+  static Box<dynamic> get _box => _scoped.box!;
 
-  static Future<void> init() async {
-    if (!SecureBoxes.isOpen(_boxName)) {
-      await SecureBoxes.open<dynamic>(_boxName);
-    }
+  static Future<void> switchUser(
+    String? userId, {
+    required bool canClaimLegacy,
+  }) async {
+    final legacy = await SecureBoxes.open<dynamic>(_legacyBoxName);
+    await _scoped.switchUser(
+      userId,
+      legacy: legacy,
+      canClaimLegacy: canClaimLegacy,
+    );
+    await legacy.close();
     _publish();
   }
 

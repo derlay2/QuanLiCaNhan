@@ -59,7 +59,13 @@ class HomeWidgetSnapshot {
   }
 
   /// Dựng bản chụp từ dữ liệu đã đọc sẵn (công việc, chi tiêu, hồ sơ, ngân sách).
-  factory HomeWidgetSnapshot.fromData(LifeData data) {
+  ///
+  /// [hideDetails] dùng khi bật khóa ứng dụng: widget nằm ngoài lớp khóa nên chỉ
+  /// được hiện số việc, không hiện tên việc, số tiền hay lịch tập.
+  factory HomeWidgetSnapshot.fromData(
+    LifeData data, {
+    bool hideDetails = false,
+  }) {
     final now = data.now;
     final ranked = TaskAdvisor.rank(data.tasks);
     final overdue = ranked
@@ -85,9 +91,11 @@ class HomeWidgetSnapshot {
     return HomeWidgetSnapshot(
       openCount: ranked.length,
       overdueCount: overdue,
-      items: [for (final task in shown) _line(task, now)],
-      finance: _financeLine(data, stats),
-      health: _healthLine(data),
+      items: hideDetails
+          ? const ['Mở ứng dụng để xem chi tiết']
+          : [for (final task in shown) _line(task, now)],
+      finance: hideDetails ? '' : _financeLine(data, stats),
+      health: hideDetails ? '' : _healthLine(data),
       nextDue: nextDue,
     );
   }

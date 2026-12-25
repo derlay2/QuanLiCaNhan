@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Dữ liệu Hive được mã hoá bằng khoá lưu trong Android Keystore. Khoá không
-  đi theo bản sao lưu, nên không đưa dữ liệu cục bộ và khoá vào sao lưu. Dữ
-  liệu công việc vẫn được khôi phục từ Firestore khi đăng nhập lại.
+  Không đưa dữ liệu nào của ứng dụng vào bản sao lưu của Android. Dữ liệu Hive
+  (app_flutter/, thuộc domain "root") mã hoá bằng khoá trong Android Keystore,
+  khoá không đi theo bản sao lưu nên khôi phục cũng không đọc được. Bộ nhớ đệm
+  Firestore, thông báo đã lưu và bản chụp cho widget không mã hoá nên càng không
+  được sao lưu. Công việc và chi tiêu khôi phục từ Firestore khi đăng nhập lại.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="file" path="app_flutter/" />
-        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="file" path="app_flutter/" />
-        <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </device-transfer>
 </data-extraction-rules>

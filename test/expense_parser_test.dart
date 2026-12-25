@@ -42,6 +42,23 @@ void main() {
     expect(ExpenseTextParser.parse('linh tinh 10k').categoryId, isNull);
   });
 
+  test('lương thực và thưởng thức là chi tiêu, không phải thu nhập', () {
+    final food = ExpenseTextParser.parse('Lương thực 200k', now: now);
+    expect(food.isIncome, isFalse);
+    expect(food.amount, 200000);
+
+    final meal = ExpenseTextParser.parse('Thưởng thức trà sữa 50k', now: now);
+    expect(meal.isIncome, isFalse);
+    expect(meal.amount, 50000);
+
+    // Vẫn nhận đúng thu nhập thật.
+    expect(ExpenseTextParser.parse('lương 15tr', now: now).isIncome, isTrue);
+    expect(
+      ExpenseTextParser.parse('thưởng tết 2tr', now: now).isIncome,
+      isTrue,
+    );
+  });
+
   test('nhan ngay hom qua', () {
     final parsed = ExpenseTextParser.parse('ăn tối hôm qua 150k', now: now);
     expect(parsed.date, DateTime(2026, 9, 26));

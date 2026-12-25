@@ -15,11 +15,11 @@ class GmailNotificationDigest {
 
   List<GmailNotification> get highlights => notifications.take(5).toList();
 
-  /// Chỉ lấy thông báo từ các app trong [packages]. Mặc định là Gmail.
+  /// Chỉ lấy thông báo từ các app trong [packages]; để trống là lấy mọi app.
   static GmailNotificationDigest create(
     Iterable<GmailNotification> source, {
     DateTime? now,
-    Set<String> packages = const {'com.google.android.gm'},
+    Set<String> packages = const {},
   }) {
     final end = now ?? DateTime.now();
     final start = end.subtract(const Duration(days: 7));
@@ -29,7 +29,8 @@ class GmailNotificationDigest {
     final slots = <GmailNotification>[];
     final slotByKey = <String, int>{};
     for (final notification in source) {
-      if (!packages.contains(notification.packageName) ||
+      if ((packages.isNotEmpty &&
+              !packages.contains(notification.packageName)) ||
           notification.receivedAt.isBefore(start) ||
           notification.receivedAt.isAfter(end)) {
         continue;

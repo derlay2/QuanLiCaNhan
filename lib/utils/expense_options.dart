@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'vietnamese_number.dart';
 import 'vietnamese_text.dart';
 
 class ExpenseCategory {
@@ -255,53 +256,221 @@ class ExpenseTextParser {
   static const _start = r'(?<![\p{L}\p{N}])';
   static const _end = r'(?![\p{L}\p{N}])';
 
-  static final _incomeWords = RegExp(
-    '$_start(?:lương|luong|thưởng|thuong|nhận|được cho|thu nhập|lì xì|'
-    'bán được|lãi|hoa hồng)$_end',
+  static final _nonIncomeCompounds = RegExp(
+    '$_start(?:lương thực|luong thuc|thưởng thức|thuong thuc)$_end',
     caseSensitive: false,
     unicode: true,
   );
 
-  static ParsedExpense parse(String input, {DateTime? now}) {
+  /// Từ mở đầu không cho biết tiền vào hay ra.
+  static const _fillers = {'tôi', 'mình', 'đã', 'vừa', 'mới', 'tiền'};
+
+  /// Câu bắt đầu bằng các động từ này là tiền đi ra.
+  static const _payingFirst = [
+    'trả',
+    'mua',
+    'đóng',
+    'nộp',
+    'chi',
+    'nạp',
+    'thuê',
+    'phát',
+    'biếu',
+    'tặng',
+    'mừng',
+    'cho',
+    'gửi',
+    'góp',
+    'ủng hộ',
+  ];
+  static const _receiving = [
+    'hoàn tiền',
+    'bán được',
+    'cho thuê',
+    'thu nhập',
+    'thu tiền',
+    'thu nợ',
+    'nhận lương',
+    'nhận thưởng',
+    'nhận tiền',
+    'nhận lì xì',
+    'nhận lãi',
+    'nhận hoa hồng',
+    'nhận học bổng',
+    'nhận chuyển khoản',
+  ];
+  static const _givers = {
+    'mẹ',
+    'má',
+    'bố',
+    'ba',
+    'ông',
+    'bà',
+    'cô',
+    'chú',
+    'bác',
+    'dì',
+    'cậu',
+    'anh',
+    'chị',
+    'em',
+    'bạn',
+    'sếp',
+    'công',
+    'khách',
+    'con',
+  };
+  static const _giving = [
+    'cho',
+    'tặng',
+    'biếu',
+    'trả',
+    'chuyển',
+    'lì xì',
+    'mừng',
+    'thưởng',
+    'hoàn',
+  ];
+  static const _paying = [
+    'trả',
+    'mua',
+    'đóng',
+    'nộp',
+    'cho',
+    'tặng',
+    'biếu',
+    'mừng',
+    'nhận hàng',
+    'nhận đơn',
+    'nhận đồ',
+    'thuê',
+    'phát',
+    'nạp',
+    'ủng hộ',
+    'quyên góp',
+    'sửa',
+    'đặt',
+    'lãi vay',
+  ];
+  static const _incomeNouns = [
+    'lương',
+    'thưởng',
+    'nhận',
+    'lì xì',
+    'lãi',
+    'hoa hồng',
+    'học bổng',
+    'phụ cấp',
+    'trợ cấp',
+    'bán hàng',
+    'làm thêm',
+    'freelance',
+  ];
+
+  /// Đoán tiền vào hay ra từ ai làm gì, không chỉ từ một danh từ: "trả lương"
+  /// là chi, "nhận lương" là thu, "được bạn trả nợ" là thu.
+  static bool _isIncome(String text) {
+    // "lương thực", "thưởng thức" không liên quan tới lương, thưởng.
+    var words = VietnameseWords(text.replaceAll(_nonIncomeCompounds, ' '));
+    while (words.words.isNotEmpty &&
+        _fillers.any((filler) => words.indexOf(filler) == 0)) {
+      words = VietnameseWords(words.words.skip(1).join(' '));
+    }
+    if (words.words.isEmpty) {
+      return false;
+    }
+
+    bool startsWith(String phrase) => words.indexOf(phrase) == 0;
+    bool givesWithin(int from, int count) {
+      final next = VietnameseWords(
+        words.words.skip(from).take(count).join(' '),
+      );
+      return next.containsAny(_giving);
+    }
+
+    if (_payingFirst.any(startsWith) && !startsWith('cho thuê')) {
+      return false;
+    }
+    if (words.containsAny(_receiving) || startsWith('bán')) {
+      return true;
+    }
+    final passive = words.indexOf('được');
+    if (passive != -1 && givesWithin(passive + 1, 4)) {
+      return true;
+    }
+    if (_givers.any(startsWith) && givesWithin(1, 3)) {
+      return true;
+    }
+    return !words.containsAny(_paying) && words.containsAny(_incomeNouns);
+  }
+
+  static final _slashDate = RegExp(
+    '$_start(?:(?:ngày|ngay)\\s+)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _dayOnly = RegExp(
+    '$_start(?:ngày|ngay)\\s+(\\d{1,2})'
+    '(?:\\s+(?:tháng|thang)\\s+(\\d{1,2}))?$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// Khoản đã ghi thường thuộc quá khứ: "28/12" nói ngày 24/12 là năm trước.
+  static DateTime? _pastDate(int day, int? month, int? year, DateTime today) {
+    DateTime? valid(int y, int m) {
+      final date = DateTime(y, m, day);
+      return date.day == day && date.month == DateTime(y, m).month
+          ? date
+          : null;
+    }
+
+    if (month != null && (month < 1 || month > 12)) {
+      return null;
+    }
+    if (year != null) {
+      return valid(year, month!);
+    }
+    final end = DateTime(today.year, today.month, today.day);
+    for (var back = 0; back <= 8; back++) {
+      final candidate = month == null
+          ? valid(today.year, today.month - back)
+          : valid(today.year - back, month);
+      if (candidate != null && !candidate.isAfter(end)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  static final _amountPattern = RegExp(
+    '$_start(\\d+(?:[.,]\\d+)*)\\s*'
+    '(?:(k|nghìn|nghin|ngàn|ngan|tr|triệu|trieu|củ|cu|m|đ|d|vnd|vnđ)'
+    '(?:\\s*(\\d{1,3}))?(?:\\s+(rưỡi|ruoi))?)?$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// Số đứng sau các từ này không phải tiền: "lương tháng 12".
+  static final _numberLabelBefore = RegExp(
+    '$_start(?:tháng|thang|thứ|thu|năm|nam|lớp|lop|quận|quan|kỳ|ky|số|so)\\s+\$',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// Có các từ này thì hai số tiền không phải để cộng lại.
+  static final _notAddition = RegExp(
+    '$_start(?:giảm|giam|cọc|coc|còn|trừ|thối|trả trước|tra truoc|nợ)$_end',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// [isIncome] do người dùng chọn thì được dùng thay cho phần đoán.
+  static ParsedExpense parse(String input, {DateTime? now, bool? isIncome}) {
     final today = now ?? DateTime.now();
     var text = input.trim();
 
-    // "1tr2", "2tr5" = 1,2 triệu, 2,5 triệu.
-    final millionShort = RegExp(
-      '$_start(\\d+)\\s*(?:tr|triệu|trieu|củ|cu)\\s*(\\d)$_end',
-      caseSensitive: false,
-      unicode: true,
-    );
-    final amountPattern = RegExp(
-      '$_start(\\d+(?:[.,]\\d+)*)\\s*'
-      '(k|nghìn|nghin|ngàn|ngan|tr|triệu|trieu|củ|cu|m|đ|d|vnd|vnđ)?$_end',
-      caseSensitive: false,
-      unicode: true,
-    );
-
-    int? amount;
-    final short = millionShort.firstMatch(text);
-    if (short != null) {
-      amount =
-          int.parse(short.group(1)!) * 1000000 +
-          int.parse(short.group(2)!) * 100000;
-      text = text.replaceRange(short.start, short.end, ' ');
-    } else {
-      // Ưu tiên số có đơn vị tiền ("tháng 9 15tr" -> 15tr); nếu không có thì
-      // lấy số cuối cùng trong câu.
-      final matches = amountPattern
-          .allMatches(text)
-          .where((m) => (_amountValue(m.group(1)!, m.group(2)) ?? 0) > 0)
-          .toList();
-      final chosen =
-          matches.where((m) => m.group(2) != null).firstOrNull ??
-          matches.lastOrNull;
-      if (chosen != null) {
-        amount = _amountValue(chosen.group(1)!, chosen.group(2));
-        text = text.replaceRange(chosen.start, chosen.end, ' ');
-      }
-    }
-
+    // Lấy ngày trước, để "20/12" không bị đọc thành số tiền.
     DateTime? date;
     final dayPattern = RegExp(
       '$_start(hôm qua|hom qua|hôm kia|hom kia|hôm nay|hom nay)$_end',
@@ -309,6 +478,8 @@ class ExpenseTextParser {
       unicode: true,
     );
     final dayMatch = dayPattern.firstMatch(text);
+    final calendarMatch =
+        _slashDate.firstMatch(text) ?? _dayOnly.firstMatch(text);
     if (dayMatch != null) {
       final phrase = dayMatch.group(1)!.toLowerCase();
       final offset = phrase.contains('qua')
@@ -318,40 +489,78 @@ class ExpenseTextParser {
           : 0;
       date = DateTime(today.year, today.month, today.day - offset);
       text = text.replaceRange(dayMatch.start, dayMatch.end, ' ');
+    } else if (calendarMatch != null) {
+      final yearText = calendarMatch.groupCount >= 3
+          ? calendarMatch.group(3)
+          : null;
+      date = _pastDate(
+        int.parse(calendarMatch.group(1)!),
+        int.tryParse(calendarMatch.group(2) ?? ''),
+        yearText == null
+            ? null
+            : int.parse(yearText) + (yearText.length == 2 ? 2000 : 0),
+        today,
+      );
+      if (date != null) {
+        text = text.replaceRange(calendarMatch.start, calendarMatch.end, ' ');
+      }
     }
 
-    final lower = text.toLowerCase();
-    // So khớp từ khóa không phân biệt dấu: "Ca phe" và "cà phê" đều thuộc Ăn uống.
-    final folded = foldVietnamese(text);
-    final isIncome = _incomeWords.hasMatch(lower);
+    text = replaceSpelledMoney(text);
+    int? amount;
+    final matches = _amountPattern
+        .allMatches(text)
+        .where((m) => (_amountOf(m) ?? 0) > 0)
+        .where(
+          (m) =>
+              m.group(2) != null ||
+              !_numberLabelBefore.hasMatch(text.substring(0, m.start)),
+        )
+        .toList();
+    // Ưu tiên số có đơn vị tiền ("tháng 9 15tr" -> 15tr); nếu không có thì
+    // lấy số cuối cùng trong câu.
+    final withUnit = matches.where((m) => m.group(2) != null).toList();
+    if (withUnit.length > 1 && _isList(text, withUnit)) {
+      // "Cà phê 35k, bánh mì 20k": ghi một khoản bằng tổng.
+      amount = withUnit.fold(0, (sum, m) => sum! + _amountOf(m)!);
+      for (final match in withUnit.reversed) {
+        text = text.replaceRange(match.start, match.end, ' ');
+      }
+    } else {
+      final chosen = withUnit.firstOrNull ?? matches.lastOrNull;
+      if (chosen != null) {
+        amount = _amountOf(chosen);
+        text = text.replaceRange(chosen.start, chosen.end, ' ');
+      }
+    }
+
+    final income = isIncome ?? _isIncome(text);
+    final words = VietnameseWords(text);
     // Chọn danh mục có từ khóa khớp dài nhất, ví dụ "mua sách" thuộc Học tập
     // vì "sách" cụ thể hơn "mua". Nếu dài bằng nhau, lấy từ đứng sau.
     String? categoryId;
     var bestLength = 0;
     var bestPosition = -1;
-    for (final category in categoriesFor(isIncome: isIncome)) {
+    for (final category in categoriesFor(isIncome: income)) {
       for (final keyword in category.keywords) {
-        final match = RegExp(
-          '$_start${RegExp.escape(foldVietnamese(keyword))}$_end',
-          caseSensitive: false,
-          unicode: true,
-        ).firstMatch(folded);
-        if (match == null) {
+        final position = words.indexOf(keyword);
+        if (position == -1) {
           continue;
         }
-        final better =
-            keyword.length > bestLength ||
-            (keyword.length == bestLength && match.start > bestPosition);
-        if (better) {
+        if (keyword.length > bestLength ||
+            (keyword.length == bestLength && position > bestPosition)) {
           categoryId = category.id;
           bestLength = keyword.length;
-          bestPosition = match.start;
+          bestPosition = position;
         }
       }
     }
 
-    var note = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    note = note.replaceAll(RegExp(r'^[,.;:\-]+|[,.;:\-]+$'), '').trim();
+    var note = text
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAll(RegExp(r'\s+(?=[,;])'), '')
+        .trim();
+    note = note.replaceAll(RegExp(r'^[,.;:\-\s]+|[,.;:\-\s]+$'), '').trim();
     if (note.isNotEmpty) {
       note = note[0].toUpperCase() + note.substring(1);
     }
@@ -359,19 +568,55 @@ class ExpenseTextParser {
     return ParsedExpense(
       note: note,
       amount: amount,
-      isIncome: isIncome,
+      isIncome: income,
       categoryId: categoryId,
       date: date,
     );
   }
 
+  /// Các khoản được liệt kê, ngăn bằng dấu phẩy, dấu cộng hoặc "và".
+  static bool _isList(String text, List<RegExpMatch> matches) {
+    if (_notAddition.hasMatch(text)) {
+      return false;
+    }
+    for (var i = 1; i < matches.length; i++) {
+      final between = text.substring(matches[i - 1].end, matches[i].start);
+      if (!RegExp(r'[,;+]|\s(?:và|va)\s').hasMatch(between)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static int? _amountOf(RegExpMatch match) {
+    final base = _amountValue(match.group(1)!, match.group(2));
+    if (base == null) {
+      return null;
+    }
+    final scale = _scaleOf(match.group(2));
+    if (match.group(4) != null) {
+      return base + scale ~/ 2;
+    }
+    final rest = match.group(3);
+    if (rest == null) {
+      return base;
+    }
+    // "1tr2" = 1,2 triệu; "1tr25" và "1tr250" = 1,25 triệu; "35k5" = 35,5 nghìn.
+    if (scale == 1) {
+      return null;
+    }
+    const divisors = [10, 100, 1000];
+    return base + int.parse(rest) * scale ~/ divisors[rest.length - 1];
+  }
+
+  static int _scaleOf(String? unit) => switch (unit?.toLowerCase()) {
+    'k' || 'nghìn' || 'nghin' || 'ngàn' || 'ngan' => 1000,
+    'tr' || 'triệu' || 'trieu' || 'củ' || 'cu' || 'm' => 1000000,
+    _ => 1,
+  };
+
   static int? _amountValue(String number, String? unit) {
-    final normalizedUnit = unit?.toLowerCase();
-    final multiplier = switch (normalizedUnit) {
-      'k' || 'nghìn' || 'nghin' || 'ngàn' || 'ngan' => 1000,
-      'tr' || 'triệu' || 'trieu' || 'củ' || 'cu' || 'm' => 1000000,
-      _ => 1,
-    };
+    final multiplier = _scaleOf(unit);
 
     // "50.000" hay "1,200,000": dấu phân cách hàng nghìn.
     if (RegExp(r'^\d{1,3}([.,]\d{3})+$').hasMatch(number) && multiplier == 1) {
@@ -381,8 +626,8 @@ class ExpenseTextParser {
     if (value == null) {
       return null;
     }
-    // Số trơn nhỏ như "35" không có đơn vị thường là nghìn đồng.
-    if (multiplier == 1 && value < 1000) {
+    // Số trơn nhỏ như "35" thường là nghìn đồng. Đã ghi rõ "đ" thì giữ nguyên.
+    if (unit == null && value < 1000) {
       return (value * 1000).round();
     }
     return (value * multiplier).round();

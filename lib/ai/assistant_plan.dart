@@ -235,11 +235,9 @@ class AssistantPlanner {
     return _wordsOf(text).every(sourceWords.contains);
   }
 
-  static Set<String> _wordsOf(String text) =>
-      RegExp(r'[a-z0-9]+')
-          .allMatches(_fold(text))
-          .map((m) => m.group(0)!)
-          .toSet();
+  static Set<String> _wordsOf(String text) => RegExp(
+    r'[a-z0-9]+',
+  ).allMatches(_fold(text)).map((m) => m.group(0)!).toSet();
 
   /// Việc chưa xong có tên khớp (không phân biệt dấu) đúng một việc. Khác 0 hoặc
   /// nhiều hơn một việc thì coi là không rõ.
@@ -282,7 +280,7 @@ class AssistantPlanner {
     }
     final text = raw.trim();
     final date = DateTime.tryParse(text);
-    if (date == null || !LlmGuard.isGrounded(text, source)) {
+    if (date == null || !LlmGuard.hasKnownTimes(text, source)) {
       return (invalid: true, value: null);
     }
     return (invalid: false, value: date);

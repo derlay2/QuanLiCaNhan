@@ -21,7 +21,7 @@ void main() {
   ];
   // Nguồn: ngữ cảnh đã gửi cho model cộng với câu hỏi của người dùng.
   const source =
-      'Việc: Họp nhóm; Nộp báo cáo\n'
+      'Công việc liên quan (2 việc):\nHọp nhóm; Nộp báo cáo\n'
       'Nhắc tôi nộp báo cáo lúc 17h mai';
 
   AssistantPlan resolve(String raw) =>
@@ -159,18 +159,21 @@ void main() {
           question: q,
         );
 
-    test('danh mục hợp lệ và số tiền có trong câu hỏi tạo khoản chi chờ xác nhận', () {
-      final plan = expense(
-        '{"type":"expense","category":"food","note":"cà phê sữa"}',
-      );
-      expect(plan, isA<ExpensePlan>());
-      final draft = (plan as ExpensePlan).draft;
-      expect(draft.amount, 50000);
-      expect(draft.categoryId, 'food');
-      expect(draft.note, 'cà phê sữa');
-      expect(plan.text, contains('Ghi chi tiêu'));
-      expect(plan.text, endsWith('?'));
-    });
+    test(
+      'danh mục hợp lệ và số tiền có trong câu hỏi tạo khoản chi chờ xác nhận',
+      () {
+        final plan = expense(
+          '{"type":"expense","category":"food","note":"cà phê sữa"}',
+        );
+        expect(plan, isA<ExpensePlan>());
+        final draft = (plan as ExpensePlan).draft;
+        expect(draft.amount, 50000);
+        expect(draft.categoryId, 'food');
+        expect(draft.note, 'cà phê sữa');
+        expect(plan.text, contains('Ghi chi tiêu'));
+        expect(plan.text, endsWith('?'));
+      },
+    );
 
     test('câu hỏi không có số tiền bị từ chối, kể cả khi ngữ cảnh có số', () {
       final plan = expense(

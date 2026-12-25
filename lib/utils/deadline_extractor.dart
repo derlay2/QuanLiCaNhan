@@ -99,7 +99,11 @@ class DeadlineExtractor {
         if (source.length < 3) {
           continue;
         }
-        final parsed = VoiceTaskParser.parse(source, now: currentTime);
+        final parsed = VoiceTaskParser.parse(
+          source,
+          now: currentTime,
+          rollPastDateToNextYear: false,
+        );
         final dueDate = parsed.dueDate;
         // Dòng bảng chỉ có một câu: lấy tên từ ô tiêu đề, không lấy cả dòng.
         final hint = entry.titleCell;

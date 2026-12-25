@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_llama/flutter_edge_ai_llama.dart';
@@ -9,16 +12,29 @@ import '../ai/life_assistant.dart';
 import '../ai/llm_guard.dart';
 import '../ai/task_advisor.dart';
 import '../models/task_model.dart';
+import '../utils/app_log.dart';
+import 'settings_service.dart';
 
 /// Trợ lý AI chạy hoàn toàn trên máy (GGUF qua llama.cpp), không gọi API ngoài.
 ///
 /// Model Qwen2.5 1.5B (~1.1 GB, Q4_K_M) chỉ tải một lần khi dùng lần đầu, sau đó chạy offline.
 class LocalAssistantLlm {
-  static const modelUrl =
-      'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/'
-      'qwen2.5-1.5b-instruct-q4_k_m.gguf';
+  static const modelFileName = 'qwen2.5-1.5b-instruct-q4_k_m.gguf';
 
-  static const modelId = 'qwen2.5-1.5b-instruct-q4_k_m';
+  /// Ghim đúng một bản trên Hugging Face, để tệp không đổi ngoài ý muốn.
+  static const modelRevision = '91cad51170dc346986eccefdc2dd33a9da36ead9';
+  static const modelUrl =
+      'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/'
+      '$modelRevision/$modelFileName';
+
+  /// Địa chỉ của bản app cũ. Chỉ dùng để nhận lại tệp đã tải, không tải mới.
+  static const _legacyModelUrl =
+      'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/'
+      '$modelFileName';
+
+  static const modelBytes = 1117320736;
+  static const modelSha256 =
+      '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e';
 
   /// Chỉ dẫn cố định: model chỉ giải thích thứ tự đã cho, không tự đổi thứ tự.
   static const systemInstruction =
@@ -62,7 +78,28 @@ class LocalAssistantLlm {
     }
   }
 
+  /// `true` khi phải tải model (~1,1 GB) từ mạng. Giao diện hỏi người dùng trước
+  /// rồi mới gọi model.
+  static Future<bool> needsDownload() async {
+    await _initialize();
+    return await _localModelPath() == null &&
+        !await FlutterEdgeAi.isModelInstalled(modelFileName);
+  }
+
+  static Future<void>? _installing;
+
+  /// Cài một lần cho mỗi phiên chạy; lỗi thì lần gọi sau thử lại.
   static Future<void> _ensureInstalled() async {
+    final installing = _installing ??= _install();
+    try {
+      await installing;
+    } catch (_) {
+      _installing = null;
+      rethrow;
+    }
+  }
+
+  static Future<void> _install() async {
     await _initialize();
     final localPath = await _localModelPath();
     // Gọi install để đặt model này làm active; model đã có sẵn thì không tải lại.
@@ -72,16 +109,45 @@ class LocalAssistantLlm {
         modelType: ModelType.general,
         fileType: ModelFileType.gguf,
       );
-      final source = localPath != null
-          ? builder.fromFile(localPath)
-          : builder.fromNetwork(modelUrl);
-      await source.withProgress((percent) {
-        downloadProgress.value = percent;
-      }).install();
+      if (localPath != null) {
+        await builder.fromFile(localPath).install();
+        return;
+      }
+      // Địa chỉ ghi lại trước khi tải: thư viện coi địa chỉ khác là model khác
+      // và sẽ tải lại 1,1 GB.
+      final url = await FlutterEdgeAi.isModelInstalled(modelFileName)
+          ? SettingsService.modelUrl ?? _legacyModelUrl
+          : modelUrl;
+      await SettingsService.setModelUrl(url);
+      final installation = await builder
+          .fromNetwork(url, expectedSize: modelBytes)
+          .withProgress((percent) => downloadProgress.value = percent)
+          .install();
+      if (SettingsService.verifiedModelSha256 != modelSha256) {
+        final paths = await FlutterEdgeAiPlugin.instance.modelManager
+            .getModelFilePaths(installation.spec);
+        await _verify(paths!.values.first);
+        await SettingsService.setVerifiedModelSha256(modelSha256);
+      }
     } finally {
       downloadProgress.value = null;
     }
   }
+
+  /// Tệp không đúng mã SHA-256 thì xóa và báo lỗi, không nạp vào máy.
+  static Future<void> _verify(String path) async {
+    if (await sha256OfFile(path) == modelSha256) {
+      return;
+    }
+    await FlutterEdgeAi.uninstallModel(modelFileName);
+    throw StateError('Tệp trợ lý tải về không đúng mã kiểm tra, đã xóa.');
+  }
+
+  /// Tính trong isolate riêng vì tệp hơn 1 GB sẽ làm đứng giao diện.
+  @visibleForTesting
+  static Future<String> sha256OfFile(String path) => Isolate.run(
+    () async => '${await sha256.bind(File(path).openRead()).first}',
+  );
 
   /// Giải thích thứ tự công việc đã được [TaskAdvisor] tính sẵn.
   static Stream<String> adviseTasks(List<TaskModel> tasks) {
@@ -140,23 +206,53 @@ class LocalAssistantLlm {
     return buffer.toString();
   }
 
-  /// Trả lời [prompt] theo từng token. Mỗi lần gọi nạp model, nên gọi ít lần.
+  /// Giữ model trong bộ nhớ một lúc sau câu trả lời cuối, để câu hỏi tiếp theo
+  /// không phải nạp lại từ đầu; sau đó đóng để trả RAM cho máy.
+  static const _idleTimeout = Duration(minutes: 2);
+  static Timer? _idleTimer;
+  static int _running = 0;
+
+  static void _closeWhenIdle(InferenceModel model) {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idleTimeout, () async {
+      if (_running > 0) {
+        return;
+      }
+      try {
+        await model.close();
+      } catch (error, stackTrace) {
+        AppLog.error('LocalAssistantLlm.close', error, stackTrace);
+      }
+    });
+  }
+
+  /// Trả lời [prompt] theo từng token.
   static Stream<String> reply(String prompt, {String? instruction}) async* {
-    await _ensureInstalled();
-    final model = await FlutterEdgeAi.getActiveModel(maxTokens: 2048);
+    _running++;
+    _idleTimer?.cancel();
+    InferenceModel? model;
     try {
+      await _ensureInstalled();
+      model = await FlutterEdgeAi.getActiveModel(maxTokens: 2048);
       final chat = await model.openChat(
         systemInstruction: instruction ?? systemInstruction,
         maxOutputTokens: 160,
       );
-      await chat.addQuery(Message.text(text: prompt, isUser: true));
-      await for (final response in chat.generateChatResponseAsync()) {
-        if (response is TextResponse) {
-          yield response.token;
+      try {
+        await chat.addQuery(Message.text(text: prompt, isUser: true));
+        await for (final response in chat.generateChatResponseAsync()) {
+          if (response is TextResponse) {
+            yield response.token;
+          }
         }
+      } finally {
+        await chat.close();
       }
     } finally {
-      await model.close();
+      _running--;
+      if (model != null && _running == 0) {
+        _closeWhenIdle(model);
+      }
     }
   }
 }

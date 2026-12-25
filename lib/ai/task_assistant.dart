@@ -43,7 +43,12 @@ class TaskAssistant {
       );
     }
 
-    if (_has(text, const ['ngay mai']) && _mentionsTask(text)) {
+    // "Mai có việc gì?" cũng là ngày mai, nhưng "chị Mai" thì không.
+    final asksTomorrow =
+        _has(text, const ['ngay mai']) ||
+        RegExp(r'^mai\b|\b(?:sang|trua|chieu|toi) mai\b').hasMatch(text) ||
+        RegExp(r'\bmai\s*\?*$').hasMatch(question.trim());
+    if (asksTomorrow && _mentionsTask(text)) {
       final tomorrow = open
           .where(
             (task) => _sameDay(

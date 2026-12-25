@@ -102,7 +102,9 @@ class IcsCodec {
       }
     }
 
-    _Component? current;
+    // Khối lồng nhau (VALARM trong VEVENT) có thuộc tính riêng, không được làm
+    // mất hay ghi đè thuộc tính của khối ngoài.
+    final open = <_Component>[];
     for (final line in unfolded) {
       final colon = line.indexOf(':');
       if (colon == -1) {
@@ -116,14 +118,13 @@ class IcsCodec {
       final params = semicolon == -1 ? '' : name.substring(semicolon + 1);
 
       if (key == 'BEGIN') {
-        current = _Component(value.trim().toUpperCase());
+        open.add(_Component(value.trim().toUpperCase()));
       } else if (key == 'END') {
-        if (current != null) {
-          yield current;
+        if (open.isNotEmpty) {
+          yield open.removeLast();
         }
-        current = null;
-      } else if (current != null) {
-        current.properties[key] = _Property(value, params);
+      } else if (open.isNotEmpty) {
+        open.last.properties[key] = _Property(value, params);
       }
     }
   }
