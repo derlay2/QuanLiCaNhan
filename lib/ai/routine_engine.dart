@@ -1,5 +1,6 @@
 import '../models/task_model.dart';
 import '../utils/task_options.dart';
+import 'personal_memory.dart';
 
 /// Chu kỳ của một thói quen có khung giờ cố định.
 enum RoutineCadence { daily, weekly, monthly }
@@ -134,6 +135,12 @@ class RoutineEngine {
       }
       final key = normalize(task.title);
       if (key.isEmpty) {
+        continue;
+      }
+      final forgotten = PersonalMemory.forgottenAt(
+        PersonalMemory.routineTopic(key),
+      );
+      if (forgotten != null && !task.createdAt.isAfter(forgotten)) {
         continue;
       }
       byTitle

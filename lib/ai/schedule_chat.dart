@@ -8,6 +8,8 @@ import '../utils/voice_task_parser.dart';
 import '../utils/vietnamese_text.dart';
 import 'category_learner.dart';
 import 'life_assistant.dart';
+import 'personal_head.dart';
+import 'personal_memory.dart';
 import 'sentence_model.dart';
 import 'task_assistant.dart';
 import 'task_categorizer.dart';
@@ -43,6 +45,14 @@ class ScheduleAction {
 
   /// Khoản thu hoặc chi cần ghi, chỉ có khi [kind] là `money`.
   final ParsedExpense? money;
+
+  /// Nhãn ý định tương ứng trong [SentenceModel].
+  String get intent => switch (kind) {
+    ScheduleActionKind.add => 'add_task',
+    ScheduleActionKind.move => 'move_task',
+    ScheduleActionKind.cancel => 'cancel_task',
+    ScheduleActionKind.money => money!.isIncome ? 'income' : 'expense',
+  };
 }
 
 class ScheduleReply {
@@ -86,29 +96,45 @@ class ScheduleChat {
       '• Tóm tắt: "Tuần này có gì?", "3 ngày tới"\n'
       '• Hỏi nhanh: "Việc nào quá hạn?", "Hôm nay có việc gì?"';
 
+  /// Câu bắt đầu bằng động từ lệnh thì luật xử lý, mạng nơ-ron không xét tới.
+  static bool isCommand(String input) =>
+      _commandVerb.hasMatch(foldVietnamese(input));
+
   /// [data] và [history] chỉ cần khi test; app để trống và dữ liệu được đọc từ máy.
+  ///
+  /// [correctIntent] là ý định người dùng vừa chỉ ra sau khi app hiểu sai. Câu đã
+  /// từng được sửa thì app tự dùng lại ý định đó.
   static ScheduleReply reply(
     String input,
     List<TaskModel> tasks, {
     DateTime? now,
     LifeData? data,
     Iterable<ExpenseModel>? history,
+    String? correctIntent,
   }) {
     final current = now ?? DateTime.now();
     var question = input.trim();
     if (question.isEmpty) {
       return const ScheduleReply(text: helpText);
     }
+    final told =
+        correctIntent ??
+        PersonalMemory.correction(PersonalMemory.intentHead, question);
+    if (told != null && told != 'ask') {
+      return _asTold(told, question, tasks, current, history);
+    }
     // Câu hỏi gõ thiếu dấu hỏi ("chiều nay rảnh không"): mạng nơ-ron nhận ra,
     // thêm lại dấu hỏi để không bị hiểu là việc cần thêm.
-    final first = SentenceModel.instance?.intent(question);
-    if (first != null && first.label == 'ask' && first.confidence >= 0.8) {
+    final first = Personalizer.intent(question);
+    if (told == 'ask' ||
+        (first != null && first.label == 'ask' && first.confidence >= 0.8)) {
       question = question.endsWith('?') ? question : '$question?';
     }
 
     // 0. Câu thêm lịch nhắc nhưng thiếu nội dung: hỏi lại, không tạo gì.
     final folded = ' ${foldVietnamese(question)} ';
-    if (_reminderIntent.hasMatch(foldVietnamese(question)) &&
+    if (told == null &&
+        _reminderIntent.hasMatch(foldVietnamese(question)) &&
         VoiceTaskParser.parse(question, now: current).title.trim().isEmpty) {
       return const ScheduleReply(
         text: 'Bạn muốn nhắc việc gì? Ví dụ: "nộp báo cáo mai 17h".',
@@ -123,15 +149,14 @@ class ScheduleChat {
     );
     // Câu bắt đầu bằng động từ lệnh nhưng không hợp lệ (ví dụ hủy việc không có)
     // vẫn trả lời bằng thông báo lỗi, không chuyển sang hỏi đáp.
-    final startsWithCommand = _commandVerb.hasMatch(foldVietnamese(question));
-    if (command.isValid || startsWithCommand) {
+    if (told == null && (command.isValid || isCommand(question))) {
       return _fromCommand(command);
     }
 
     // Câu không theo mẫu lệnh: mạng nơ-ron đoán ý định, luật đọc chi tiết.
     final guess = _looksLikeQuestion(folded)
         ? null
-        : SentenceModel.instance?.intent(question);
+        : Personalizer.intent(question);
     final intent =
         guess == null || guess.confidence < SentenceModel.minConfidence
         ? null
@@ -189,27 +214,7 @@ class ScheduleChat {
         );
       }
       if (parsed.dueDate != null && parsed.title.trim().isNotEmpty) {
-        return ScheduleReply(
-          text: _withWarning(
-            _addQuestion(
-              parsed.title,
-              parsed.dueDate!,
-              parsed.endAt,
-              parsed.dueDates,
-              parsed.recurrence ?? TaskRecurrence.none,
-            ),
-            parsed.warning,
-          ),
-          action: ScheduleAction(
-            kind: ScheduleActionKind.add,
-            title: parsed.title,
-            dueDate: parsed.dueDate,
-            endAt: parsed.endAt,
-            dueDates: parsed.dueDates,
-            recurrence: parsed.recurrence ?? TaskRecurrence.none,
-            categoryId: TaskCategorizer.suggest(parsed.title),
-          ),
-        );
+        return _addReply(parsed);
       }
     }
 
@@ -226,26 +231,95 @@ class ScheduleChat {
     if (guess?.label == 'add_task' &&
         guess!.confidence >= 0.5 &&
         !_alreadyDone.hasMatch(folded)) {
-      final title = VoiceTaskParser.parse(question, now: current).title.trim();
-      if (title.isNotEmpty) {
-        return ScheduleReply(
-          text: 'Thêm "$title" vào danh sách việc? Việc này chưa có ngày giờ.',
-          action: ScheduleAction(
-            kind: ScheduleActionKind.add,
-            title: title,
-            categoryId: TaskCategorizer.suggest(title),
-          ),
-        );
+      final parsed = VoiceTaskParser.parse(question, now: current);
+      if (parsed.title.trim().isNotEmpty) {
+        return _addReply(parsed);
       }
     }
+    // "Cô Ba 45k": mạng nơ-ron không biết Cô Ba là ai, nhưng người dùng đã ghi
+    // khoản chi ở đó rồi.
+    final spent = _looksLikeQuestion(folded)
+        ? null
+        : _money(question, current, history, looksIncome: false, known: true);
+    if (spent != null) {
+      return spent;
+    }
     if (intent == 'other') {
-      return const ScheduleReply(
-        text:
-            'Mình chỉ giúp được về công việc, chi tiêu và sức khỏe của bạn.\n'
-            '$helpText',
-      );
+      return const ScheduleReply(text: _offTopic);
     }
     return const ScheduleReply(text: helpText);
+  }
+
+  static const _offTopic =
+      'Mình chỉ giúp được về công việc, chi tiêu và sức khỏe của bạn.\n'
+      '$helpText';
+
+  /// Làm theo ý định người dùng đã chỉ. Thiếu chi tiết thì nói rõ thiếu gì.
+  static ScheduleReply _asTold(
+    String intent,
+    String question,
+    List<TaskModel> tasks,
+    DateTime now,
+    Iterable<ExpenseModel>? history,
+  ) {
+    switch (intent) {
+      case 'expense' || 'income':
+        return _money(
+              question,
+              now,
+              history,
+              looksIncome: intent == 'income',
+              told: true,
+            ) ??
+            const ScheduleReply(
+              text:
+                  'Câu này chưa có số tiền nên mình chưa ghi được. Thử '
+                  '"cà phê 35k".',
+            );
+      case 'move_task' || 'cancel_task':
+        return _change(question, tasks, now, isMove: intent == 'move_task') ??
+            const ScheduleReply(
+              text:
+                  'Mình chưa thấy tên việc nào trong câu này. Bạn gõ đủ tên '
+                  'việc đang có trong danh sách nhé.',
+            );
+      case 'add_task':
+        final parsed = VoiceTaskParser.parse(question, now: now);
+        return parsed.title.trim().isEmpty
+            ? const ScheduleReply(text: 'Bạn muốn thêm việc gì?')
+            : _addReply(parsed);
+      default:
+        return const ScheduleReply(text: _offTopic);
+    }
+  }
+
+  static ScheduleReply _addReply(ParsedVoiceTask parsed) {
+    final title = parsed.title.trim();
+    final due = parsed.dueDate;
+    final recurrence = parsed.recurrence ?? TaskRecurrence.none;
+    return ScheduleReply(
+      text: _withWarning(
+        due == null
+            ? 'Thêm "$title" vào danh sách việc? Việc này chưa có ngày giờ.'
+            : _addQuestion(
+                title,
+                due,
+                parsed.endAt,
+                parsed.dueDates,
+                recurrence,
+              ),
+        parsed.warning,
+      ),
+      action: ScheduleAction(
+        kind: ScheduleActionKind.add,
+        title: title,
+        dueDate: due,
+        endAt: due == null ? null : parsed.endAt,
+        dueDates: due == null ? const [] : parsed.dueDates,
+        recurrence: due == null ? TaskRecurrence.none : recurrence,
+        categoryId: TaskCategorizer.suggest(title),
+      ),
+    );
   }
 
   /// Phải thấy rõ là tiền: "35k", "1tr2", "250.000". Số điện thoại, cân nặng hay
@@ -264,8 +338,14 @@ class ScheduleChat {
     DateTime now,
     Iterable<ExpenseModel>? history, {
     required bool looksIncome,
+    bool told = false,
+    bool known = false,
   }) {
-    final parsed = ExpenseTextParser.parse(question, now: now);
+    final parsed = ExpenseTextParser.parse(
+      question,
+      now: now,
+      isIncome: told ? looksIncome : null,
+    );
     final amount = parsed.amount;
     if (amount == null ||
         amount <= 0 ||
@@ -274,14 +354,24 @@ class ScheduleChat {
       return null;
     }
     final due = VoiceTaskParser.parse(question, now: now).dueDate;
-    if (due != null &&
+    if (!told &&
+        due != null &&
         due.isAfter(DateTime(now.year, now.month, now.day, 23, 59))) {
       return null;
     }
-    if (parsed.isTransfer) {
+    if (parsed.isTransfer && !told) {
       return const ScheduleReply(
         text: 'Rút tiền chỉ là chuyển sang tiền mặt nên mình không ghi.',
       );
+    }
+    if (known &&
+        CategoryLearner.predict(
+              parsed.note,
+              isIncome: parsed.isIncome,
+              history: history ?? ExpenseDb.getAll(),
+            ) ==
+            null) {
+      return null;
     }
     final categoryId =
         CategoryLearner.guess(
@@ -290,24 +380,45 @@ class ScheduleChat {
           history: history ?? ExpenseDb.getAll(),
         ) ??
         defaultCategoryId(isIncome: parsed.isIncome);
-    final date = parsed.date;
+    final reply = moneyReply(
+      ParsedExpense(
+        note: parsed.note,
+        amount: amount,
+        isIncome: parsed.isIncome,
+        categoryId: categoryId,
+        date: parsed.date ?? now,
+      ),
+      now: now,
+    );
+    // Luật và mạng nơ-ron nghĩ khác nhau thì nói thật là chưa chắc.
+    return looksIncome == parsed.isIncome
+        ? reply
+        : ScheduleReply(
+            text:
+                '${reply.text}\nMình chưa chắc đây là thu hay chi, bạn kiểm tra '
+                'giúp nhé.',
+            action: reply.action,
+          );
+  }
+
+  /// Đề nghị ghi một khoản đã đủ chi tiết, cũng dùng khi người dùng đổi nhóm.
+  static ScheduleReply moneyReply(ParsedExpense money, {DateTime? now}) {
+    final date = money.date;
+    final today = now ?? DateTime.now();
+    final isToday =
+        date == null ||
+        (date.year == today.year &&
+            date.month == today.month &&
+            date.day == today.day);
     return ScheduleReply(
       text:
-          'Ghi ${parsed.isIncome ? 'thu' : 'chi'} ${formatMoney(amount)}, '
-          'nhóm ${expenseCategoryFor(categoryId).label}'
-          '${date == null ? '' : ', ngày ${_shortDate(date)}'}?'
-          // Luật và mạng nơ-ron nghĩ khác nhau thì nói thật là chưa chắc.
-          '${looksIncome == parsed.isIncome ? '' : '\nMình chưa chắc đây là thu hay chi, bạn kiểm tra giúp nhé.'}',
+          'Ghi ${money.isIncome ? 'thu' : 'chi'} ${formatMoney(money.amount!)}, '
+          'nhóm ${expenseCategoryFor(money.categoryId!).label}'
+          '${isToday ? '' : ', ngày ${_shortDate(date)}'}?',
       action: ScheduleAction(
         kind: ScheduleActionKind.money,
-        title: parsed.note,
-        money: ParsedExpense(
-          note: parsed.note,
-          amount: amount,
-          isIncome: parsed.isIncome,
-          categoryId: categoryId,
-          date: date ?? now,
-        ),
+        title: money.note,
+        money: money,
       ),
     );
   }

@@ -16,6 +16,7 @@ import '../utils/backup_codec.dart';
 import '../utils/ics_codec.dart';
 import '../utils/task_options.dart';
 import '../utils/app_log.dart';
+import 'learned_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -470,6 +471,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     LocalDb.notifyExternalChange();
                     ExpenseDb.notifyExternalChange();
                   },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.psychology_outlined),
+                  title: const Text('App đã học gì về bạn'),
+                  subtitle: const Text('Xem và xóa những điều app tự học'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LearnedScreen(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1),
                 ListTile(

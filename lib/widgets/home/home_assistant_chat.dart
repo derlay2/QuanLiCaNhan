@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../ai/personal_memory.dart';
 import '../../ai/schedule_chat.dart';
 import '../../models/task_model.dart';
 import '../../services/schedule_action_runner.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/expense_options.dart';
 import '../hold_to_talk_button.dart';
 
 /// Khung chat trên màn hình chính. Đặt lịch, dời, hủy và tóm tắt tuần hoặc vài
@@ -23,11 +25,23 @@ class HomeAssistantChat extends StatefulWidget {
 }
 
 class _ChatLine {
-  _ChatLine({required this.text, this.fromUser = false, this.action});
+  _ChatLine({
+    required this.text,
+    this.fromUser = false,
+    this.action,
+    this.question,
+    this.choices = const [],
+  });
 
   final String text;
   final bool fromUser;
   final ScheduleAction? action;
+
+  /// Câu của người dùng mà dòng này trả lời, để sửa được khi hiểu sai.
+  final String? question;
+
+  /// Các lựa chọn để người dùng chỉ ý đúng.
+  final List<(String, VoidCallback)> choices;
   bool resolved = false;
 }
 
@@ -69,7 +83,9 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     final reply = ScheduleChat.reply(question, widget.tasks);
     setState(() {
       _lines.add(_ChatLine(text: question, fromUser: true));
-      _lines.add(_ChatLine(text: reply.text, action: reply.action));
+      _lines.add(
+        _ChatLine(text: reply.text, action: reply.action, question: question),
+      );
     });
     _scrollToEnd();
   }
@@ -88,6 +104,15 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     try {
       done = await ScheduleActionRunner.run(action);
       await widget.onChanged();
+      final question = line.question;
+      if (question != null && !ScheduleChat.isCommand(question)) {
+        await PersonalMemory.learn(
+          PersonalMemory.intentHead,
+          question,
+          action.intent,
+          corrected: false,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _working = false);
@@ -100,11 +125,96 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     _scrollToEnd();
   }
 
-  void _dismiss(_ChatLine line) {
+  static const _intents = {
+    'add_task': 'Thêm việc',
+    'move_task': 'Dời việc',
+    'cancel_task': 'Hủy việc',
+    'expense': 'Ghi chi',
+    'income': 'Ghi thu',
+    'ask': 'Hỏi thông tin',
+  };
+
+  /// Người dùng bấm "Bỏ qua" hoặc "Không đúng ý?": hỏi ý đúng để học.
+  void _askMeaning(_ChatLine line) {
+    final question = line.question;
+    final action = line.action;
+    final money = action?.money;
     setState(() {
       line.resolved = true;
-      _lines.add(_ChatLine(text: 'Đã bỏ qua.'));
+      _lines.add(
+        _ChatLine(
+          text: action == null
+              ? 'Ý bạn là gì? Mình sẽ nhớ cho lần sau.'
+              : 'Đã bỏ qua. Nếu mình hiểu sai, ý bạn là gì?',
+          choices: [
+            if (money != null)
+              ('Đổi nhóm', () => _askCategory(question, money)),
+            if (question != null)
+              for (final MapEntry(key: intent, value: label)
+                  in _intents.entries)
+                if (intent != action?.intent)
+                  (label, () => _correct(question, intent)),
+          ],
+        ),
+      );
     });
+    _scrollToEnd();
+  }
+
+  Future<void> _correct(String question, String intent) async {
+    await PersonalMemory.learn(
+      PersonalMemory.intentHead,
+      question,
+      intent,
+      corrected: true,
+    );
+    if (!mounted) {
+      return;
+    }
+    final reply = ScheduleChat.reply(
+      question,
+      widget.tasks,
+      correctIntent: intent,
+    );
+    _add(reply, question);
+  }
+
+  void _askCategory(String? question, ParsedExpense money) {
+    setState(() {
+      _lines.add(
+        _ChatLine(
+          text: 'Khoản này thuộc nhóm nào?',
+          choices: [
+            for (final category in categoriesFor(isIncome: money.isIncome))
+              if (category.id != money.categoryId)
+                (
+                  category.label,
+                  () => _add(
+                    ScheduleChat.moneyReply(
+                      ParsedExpense(
+                        note: money.note,
+                        amount: money.amount,
+                        isIncome: money.isIncome,
+                        categoryId: category.id,
+                        date: money.date,
+                      ),
+                    ),
+                    question,
+                  ),
+                ),
+          ],
+        ),
+      );
+    });
+    _scrollToEnd();
+  }
+
+  void _add(ScheduleReply reply, String? question) {
+    setState(
+      () => _lines.add(
+        _ChatLine(text: reply.text, action: reply.action, question: question),
+      ),
+    );
     _scrollToEnd();
   }
 
@@ -203,6 +313,7 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
   Widget _bubble(_ChatLine line) {
     final isUser = line.fromUser;
     final action = line.action;
+    final isLast = identical(line, _lines.last);
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -234,13 +345,37 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => _dismiss(line),
+                    onPressed: () => _askMeaning(line),
                     child: const Text('Bỏ qua'),
                   ),
                   FilledButton(
                     onPressed: _working ? null : () => _confirm(line),
                     child: const Text('Xác nhận'),
                   ),
+                ],
+              ),
+            ],
+            if (action == null && line.question != null && isLast)
+              TextButton(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => _askMeaning(line),
+                child: const Text('Không đúng ý?'),
+              ),
+            if (line.choices.isNotEmpty && isLast) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (label, onPressed) in line.choices)
+                    ActionChip(
+                      label: Text(label),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onPressed,
+                    ),
                 ],
               ),
             ],

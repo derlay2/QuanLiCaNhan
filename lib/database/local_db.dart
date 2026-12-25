@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import '../ai/personal_memory.dart';
 import '../database/secure_boxes.dart';
 import '../models/task_model.dart';
 import '../services/attachment_service.dart';
@@ -70,6 +71,7 @@ class LocalDb {
 
   static Future<void> switchUser(String? userId) async {
     await SettingsService.switchUser(userId);
+    await PersonalMemory.switchUser(userId);
     await HabitRepository.switchUser(
       userId,
       canClaimLegacy: userId != null || SettingsService.guestMode.value,

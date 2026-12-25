@@ -215,6 +215,33 @@ theo người phát triển đọc; vẫn có bước lạ, nên người dùng 
 thì mô hình hay hiểu sai hẳn ("sinh nhat me" thành chuyện pha sữa), app hiện lời nhắc gõ có dấu. Chưa đo trên điện
 thoại, và chưa đo với mô hình gốc mà app tải về.
 
+## 12. App tự học theo từng người (40 người dùng giả lập)
+
+Nguồn: `benchmark/personal_benchmark_test.dart`. Đo ngày 25/12/2026. Tên quán và cách nói riêng do người phát triển
+đặt ra, nên bảng này chỉ cho biết cơ chế học chạy đúng, **không phải độ chính xác với người thật**.
+
+**Danh mục chi.** Mỗi người 200 khoản, 60% là quán chỉ họ mới biết thuộc nhóm nào, 40% gõ không dấu, và hai quán
+quen đổi nhóm ở khoản thứ 100.
+
+| Giai đoạn | Cách học cũ | Cách học mới |
+| --- | --- | --- |
+| Khoản 1 - 20 | 47,3% | 68,0% |
+| Khoản 21 - 100 | 71,7% | 94,8% |
+| Khoản 101 - 200 | 73,9% | 95,5% |
+| Riêng hai quán đã đổi nhóm | 5,8% | 77,3% |
+
+**Ý định của câu.** Lớp riêng học từ câu người dùng sửa hoặc xác nhận, và chỉ được bật khi tự kiểm tra thấy tốt hơn.
+
+| Số câu đã học | Mạng có sẵn | Sau khi học | Số người được bật lớp riêng |
+| --- | --- | --- | --- |
+| 12 | 75,3% | 75,4% | 5/40 |
+| 20 | 74,9% | 77,8% | 13/40 |
+| 40 | 75,5% | 83,8% | 28/40 |
+| 100 | 74,5% | 91,8% | 37/40 |
+
+Với người bấm lung tung, lớp riêng chỉ bật ở 0 - 3/40 người và độ chính xác không đổi đáng kể. Trên 10 câu thông
+thường, ít nhất 98% kết quả được giữ nguyên. Học 100 câu mất 66 ms trên máy tính.
+
 ## Hạn chế cần nêu khi trình bày
 
 1. Mọi số liệu đo trên một máy Windows và một máy ảo. Chưa đo trên điện thoại thật.
@@ -225,6 +252,10 @@ thoại, và chưa đo với mô hình gốc mà app tải về.
    như đã hoạt động tốt.
 
 ## Cách chạy lại
+
+```powershell
+flutter test benchmark/personal_benchmark_test.dart -r expanded
+```
 
 ```powershell
 flutter test benchmark/algorithm_benchmark_test.dart

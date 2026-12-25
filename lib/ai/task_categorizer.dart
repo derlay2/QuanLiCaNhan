@@ -1,8 +1,10 @@
 import '../utils/vietnamese_text.dart';
+import 'personal_head.dart';
+import 'personal_memory.dart';
 import 'sentence_model.dart';
 
-/// Tự chọn danh mục (thẻ) của công việc từ nội dung: từ khóa trước, không có
-/// thì hỏi mạng nơ-ron trên máy.
+/// Tự chọn danh mục (thẻ) của công việc từ nội dung: điều người dùng đã sửa
+/// trước, rồi tới từ khóa, cuối cùng là mạng nơ-ron trên máy.
 ///
 /// Trả về `null` khi cả hai đều không chắc, để người dùng giữ mặc định.
 /// Cụm nhiều từ thắng cụm ít từ ("học bơi" thắng "học"); bằng nhau thì nhóm
@@ -80,7 +82,12 @@ class TaskCategorizer {
   ];
 
   /// Danh mục gợi ý cho [text], hoặc `null` nếu không đoán được.
-  static String? suggest(String text) {
+  static String? suggest(String text) =>
+      PersonalMemory.correction(PersonalMemory.taskHead, text) ??
+      Personalizer.taskCategory(text, before: _builtIn) ??
+      _builtIn(text);
+
+  static String? _builtIn(String text) {
     final words = VietnameseWords(text);
     String? best;
     var bestLength = 0;

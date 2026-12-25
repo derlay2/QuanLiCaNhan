@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../ai/routine_engine.dart';
+import '../ai/personal_memory.dart';
 import '../ai/task_categorizer.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
@@ -59,6 +60,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
   bool _alarmManual = false;
   bool _recurrenceManual = false;
   bool _categoryManual = false;
+
+  /// Người dùng tự chọn danh mục trong lần mở màn hình này.
+  bool _categoryPicked = false;
   bool _detectionApplied = false;
 
   bool get _isEditing => widget.task != null;
@@ -356,6 +360,14 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     }
 
     _saved = true;
+    if (_categoryPicked) {
+      await PersonalMemory.learn(
+        PersonalMemory.taskHead,
+        title,
+        _categoryId,
+        corrected: TaskCategorizer.suggest(title) != _categoryId,
+      );
+    }
     await AttachmentService.deleteFiles(_removedAttachments);
 
     if (!mounted) {
@@ -602,6 +614,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                     setState(() {
                       _categoryId = value;
                       _categoryManual = true;
+                      _categoryPicked = true;
                     });
                   }
                 },

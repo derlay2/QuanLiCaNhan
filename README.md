@@ -17,6 +17,8 @@ ma hoa AES-256) va dong bo qua Firebase khi dang nhap.
 - Ke hoach the duc va suc khoe (cao, nang, muc tieu) tao lich tap tren may.
 - Tro ly chay tren may: cau hoi va du lieu cong viec khong gui len may chu. Model
   ngon ngu duoc tai ve mot lan khi can (can mang lan dau).
+- Tu hoc tren may tu lan nguoi dung sua: cach noi voi tro ly, danh muc, khung gio
+  quen. Xem va xoa o Cai dat > "App da hoc gi ve ban".
 - Luu title/snippet tu thong bao Gmail tren Android va xem digest 7 ngay tren may.
 - Len lich thong bao va bao thuc cho cong viec quan trong (Android).
 

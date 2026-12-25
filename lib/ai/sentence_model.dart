@@ -146,8 +146,8 @@ class SentenceModel {
     return out;
   }
 
-  /// Xác suất của mọi nhãn ở đầu ra [head].
-  List<double> probabilities(String text, String head) {
+  /// Véc-tơ của câu ở lớp ẩn, dùng chung cho mọi đầu ra.
+  Float64List encode(String text) {
     final features = _features(text);
     final sum = Float64List(_dim);
     for (final row in features) {
@@ -165,12 +165,23 @@ class SentenceModel {
     for (var j = 0; j < hidden.length; j++) {
       hidden[j] = math.max(hidden[j], 0);
     }
-    final out = _multiply(hidden, _layers['W_$head']!, _layers['b_$head']!);
-    final top = out.reduce(math.max);
-    final exp = [for (final v in out) math.exp(v - top)];
+    return hidden;
+  }
+
+  /// Điểm của mọi nhãn ở đầu ra [head], trước khi đổi thành xác suất.
+  List<double> scores(Float64List encoded, String head) =>
+      _multiply(encoded, _layers['W_$head']!, _layers['b_$head']!);
+
+  static List<double> softmax(List<double> scores) {
+    final top = scores.reduce(math.max);
+    final exp = [for (final v in scores) math.exp(v - top)];
     final total = exp.reduce((a, b) => a + b);
     return [for (final v in exp) v / total];
   }
+
+  /// Xác suất của mọi nhãn ở đầu ra [head].
+  List<double> probabilities(String text, String head) =>
+      softmax(scores(encode(text), head));
 
   Guess _best(String text, String head) {
     final p = probabilities(text, head);

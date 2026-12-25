@@ -10,6 +10,7 @@
 |---|---|---|
 | Công việc: tiêu đề, hạn, ưu tiên, ghi chú, tệp đính kèm | Trên máy (Hive, mã hóa) | Nếu đăng nhập, được đồng bộ lên Firebase Firestore |
 | Chi tiêu | Trên máy (Hive, mã hóa) | Nếu đăng nhập, được đồng bộ lên Firebase Firestore |
+| Câu nói với trợ lý và tên việc mà người dùng đã sửa hoặc xác nhận, để app tự học | Trên máy (Hive, mã hóa), tách theo tài khoản, tối đa 200 câu mỗi loại | Không đồng bộ, không có trong tệp sao lưu; đăng xuất không xóa. Xem và xóa ở Cài đặt, mục "App đã học gì về bạn" |
 | Ngân sách tháng và thói quen | Trên máy (Hive, mã hóa) | Không đồng bộ; đăng xuất không xóa, chỉ đóng lại theo tài khoản |
 | Tệp đính kèm | Trên máy, trong thư mục riêng của ứng dụng, không mã hóa thêm | Nếu đăng nhập, được tải lên Firebase Storage |
 | Tệp sao lưu (.json) do người dùng tự xuất | Nơi người dùng chọn, **không mã hóa** | Có công việc, chi tiêu, ngân sách, hồ sơ sức khỏe và thói quen |

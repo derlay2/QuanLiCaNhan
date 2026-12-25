@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/task_model.dart';
 import '../utils/task_options.dart';
+import 'personal_memory.dart';
 
 /// Khả năng một việc bị trễ hạn, kèm lý do đọc được.
 typedef LateRisk = ({double probability, String reason});
@@ -13,7 +14,7 @@ typedef LateRisk = ({double probability, String reason});
 /// nhất. Nếu không đoán tốt hơn việc lấy tỉ lệ trễ trung bình thì [train] trả
 /// về `null` và app không hiện dự đoán nào.
 class LateRiskModel {
-  LateRiskModel._(this._weights, this._samples, this._busy);
+  LateRiskModel._(this._weights, this._samples, this._busy, this.check);
 
   static const minSamples = 24;
   static const _minPerClass = 6;
@@ -25,12 +26,39 @@ class LateRiskModel {
   /// Số việc của từng ngày, tính một lần khi học.
   final Map<DateTime, int> _busy;
 
+  /// Kết quả tự kiểm tra trên những việc gần nhất.
+  final ({int correct, int tested}) check;
+
+  /// Những kiểu việc làm tăng khả năng trễ, mạnh nhất trước.
+  List<String> get patterns {
+    final risky = [
+      for (var i = 1; i < _weights.length; i++)
+        if (_weights[i] > 0.3) i,
+    ]..sort((a, b) => _weights[b].compareTo(_weights[a]));
+    return [
+      for (final i in risky)
+        () {
+          final alike = _samples.where((s) => s.features[i] > 0);
+          final late = alike.where((s) => s.late).length;
+          final group = i < _firstCategory
+              ? ''
+              : _categories[i - _firstCategory];
+          return '$late/${alike.length} ${_describe(i, group)} bị trễ';
+        }(),
+    ];
+  }
+
+  /// Vị trí của danh mục đầu tiên trong [_features].
+  static const _firstCategory = 9;
+
   static LateRiskModel? train(List<TaskModel> tasks, DateTime now) {
     final busy = _tasksPerDay(tasks);
+    final forgotten = PersonalMemory.forgottenAt(PersonalMemory.lateTopic);
     var samples = <_Sample>[
       for (final task in tasks)
-        if (_wasLate(task, now) case final late?)
-          _Sample(task.dueDate!, _features(task, busy), late),
+        if (forgotten == null || task.createdAt.isAfter(forgotten))
+          if (_wasLate(task, now) case final late?)
+            _Sample(task.dueDate!, _features(task, busy), late),
     ]..sort((a, b) => a.due.compareTo(b.due));
     if (samples.length > _maxSamples) {
       samples = samples.sublist(samples.length - _maxSamples);
@@ -56,7 +84,13 @@ class LateRiskModel {
         error((_) => average) * 0.95) {
       return null;
     }
-    return LateRiskModel._(_fit(samples), samples, busy);
+    final correct = recent
+        .where((s) => (_predict(trial, s.features) >= 0.5) == s.late)
+        .length;
+    return LateRiskModel._(_fit(samples), samples, busy, (
+      correct: correct,
+      tested: recent.length,
+    ));
   }
 
   /// `null` khi việc đã xong hoặc không có hạn.
