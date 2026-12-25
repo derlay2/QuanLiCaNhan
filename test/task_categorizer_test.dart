@@ -17,12 +17,18 @@ void main() {
 
     test('không khớp từ nằm trong từ khác', () {
       // "tập trung" không phải việc tập thể dục; "quá hạn" không phải quà.
-      expect(TaskCategorizer.suggest('Tập trung đọc tài liệu'), isNull);
-      expect(TaskCategorizer.suggest('Việc quá hạn'), isNull);
+      expect(
+        TaskCategorizer.suggest('Tập trung đọc tài liệu'),
+        isNot('health'),
+      );
+      expect(TaskCategorizer.suggest('Việc quá hạn'), isNot('personal'));
+    });
+
+    test('từ khóa không có thì mạng nơ-ron đoán', () {
+      expect(TaskCategorizer.suggest('Đọc sách'), 'study');
     });
 
     test('không đoán được thì trả về null', () {
-      expect(TaskCategorizer.suggest('Đọc sách'), isNull);
       expect(TaskCategorizer.suggest(''), isNull);
     });
   });

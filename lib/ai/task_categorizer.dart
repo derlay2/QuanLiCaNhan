@@ -1,8 +1,10 @@
 import '../utils/vietnamese_text.dart';
+import 'sentence_model.dart';
 
-/// Tự chọn danh mục (thẻ) của công việc từ nội dung, bằng từ khóa trên máy.
+/// Tự chọn danh mục (thẻ) của công việc từ nội dung: từ khóa trước, không có
+/// thì hỏi mạng nơ-ron trên máy.
 ///
-/// Trả về `null` khi không có từ khóa nào khớp, để người dùng giữ mặc định.
+/// Trả về `null` khi cả hai đều không chắc, để người dùng giữ mặc định.
 /// Cụm nhiều từ thắng cụm ít từ ("học bơi" thắng "học"); bằng nhau thì nhóm
 /// đứng trước thắng.
 class TaskCategorizer {
@@ -91,6 +93,6 @@ class TaskCategorizer {
         }
       }
     }
-    return best;
+    return best ?? SentenceModel.taskCategory(text);
   }
 }

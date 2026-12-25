@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/expense_model.dart';
 import '../utils/expense_options.dart';
+import 'sentence_model.dart';
 
 class CategoryPrediction {
   const CategoryPrediction(this.categoryId, this.confidence);
@@ -107,7 +108,8 @@ class CategoryLearner {
     return CategoryPrediction(best.key, confidence);
   }
 
-  /// Đoán danh mục: ưu tiên điều đã học từ người dùng, sau đó tới từ khóa.
+  /// Đoán danh mục: ưu tiên điều đã học từ người dùng, rồi tới mạng nơ-ron,
+  /// cuối cùng là từ khóa. Thứ tự này chọn theo số đo ở `docs/BENCHMARK.md`.
   static String? guess(
     String note, {
     required bool isIncome,
@@ -116,6 +118,11 @@ class CategoryLearner {
     final learned = predict(note, isIncome: isIncome, history: history);
     if (learned != null) {
       return learned.categoryId;
+    }
+    // Mạng nơ-ron chỉ học danh mục chi, không học danh mục thu.
+    final predicted = isIncome ? null : SentenceModel.expenseCategory(note);
+    if (predicted != null) {
+      return predicted;
     }
     final parsed = ExpenseTextParser.parse(note);
     return parsed.isIncome == isIncome ? parsed.categoryId : null;

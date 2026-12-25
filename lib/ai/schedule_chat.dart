@@ -1,14 +1,19 @@
+import '../database/expense_db.dart';
+import '../models/expense_model.dart';
 import '../models/task_model.dart';
+import '../utils/expense_options.dart';
 import '../utils/quick_schedule_command.dart';
 import '../utils/task_options.dart';
 import '../utils/voice_task_parser.dart';
 import '../utils/vietnamese_text.dart';
+import 'category_learner.dart';
 import 'life_assistant.dart';
+import 'sentence_model.dart';
 import 'task_assistant.dart';
 import 'task_categorizer.dart';
 
 /// Hành động mà trợ lý đề xuất. Chỉ thực hiện khi người dùng bấm xác nhận.
-enum ScheduleActionKind { add, move, cancel }
+enum ScheduleActionKind { add, move, cancel, money }
 
 class ScheduleAction {
   const ScheduleAction({
@@ -20,6 +25,7 @@ class ScheduleAction {
     this.recurrence = TaskRecurrence.none,
     this.taskId,
     this.categoryId,
+    this.money,
   });
 
   final ScheduleActionKind kind;
@@ -34,6 +40,9 @@ class ScheduleAction {
 
   /// Danh mục tự đoán từ nội dung khi thêm việc. `null` nghĩa là mặc định.
   final String? categoryId;
+
+  /// Khoản thu hoặc chi cần ghi, chỉ có khi [kind] là `money`.
+  final ParsedExpense? money;
 }
 
 class ScheduleReply {
@@ -44,7 +53,9 @@ class ScheduleReply {
 }
 
 /// Trợ lý trên màn hình chính: đặt lịch, dời hoặc hủy việc và tóm tắt theo khoảng
-/// thời gian. Mọi xử lý chạy bằng luật trên máy, nên không bịa lịch.
+/// thời gian. Luật xử lý câu đúng mẫu; câu không theo mẫu thì mạng nơ-ron
+/// ([SentenceModel]) đoán ý định. Ngày giờ, số tiền và tên việc luôn lấy từ câu
+/// gốc hoặc dữ liệu thật, nên không bịa lịch.
 class ScheduleChat {
   ScheduleChat._();
 
@@ -58,6 +69,9 @@ class ScheduleChat {
     'Chủ nhật',
   ];
 
+  /// "nộp báo cáo rồi", "học xong" kể việc đã làm, không phải việc cần thêm.
+  static final _alreadyDone = RegExp(r' (roi|xong)(?= )');
+
   static final _commandVerb = RegExp(r'^(them|tao|huy|xoa|doi|chuyen)(\s|$)');
 
   /// Câu thêm lịch nhắc chỉ có từ lệnh, không có nội dung: "thêm lịch nhắc".
@@ -68,20 +82,28 @@ class ScheduleChat {
       '• Đặt lịch: "Thêm Nộp báo cáo mai 17h"\n'
       '• Dời việc: "Dời Nộp báo cáo sang thứ sáu"\n'
       '• Hủy việc: "Hủy Họp nhóm"\n'
+      '• Ghi tiền: "Sáng nay cà phê 35k"\n'
       '• Tóm tắt: "Tuần này có gì?", "3 ngày tới"\n'
       '• Hỏi nhanh: "Việc nào quá hạn?", "Hôm nay có việc gì?"';
 
-  /// [data] chỉ cần khi test; app để trống và dữ liệu được đọc từ máy.
+  /// [data] và [history] chỉ cần khi test; app để trống và dữ liệu được đọc từ máy.
   static ScheduleReply reply(
     String input,
     List<TaskModel> tasks, {
     DateTime? now,
     LifeData? data,
+    Iterable<ExpenseModel>? history,
   }) {
     final current = now ?? DateTime.now();
-    final question = input.trim();
+    var question = input.trim();
     if (question.isEmpty) {
       return const ScheduleReply(text: helpText);
+    }
+    // Câu hỏi gõ thiếu dấu hỏi ("chiều nay rảnh không"): mạng nơ-ron nhận ra,
+    // thêm lại dấu hỏi để không bị hiểu là việc cần thêm.
+    final first = SentenceModel.instance?.intent(question);
+    if (first != null && first.label == 'ask' && first.confidence >= 0.8) {
+      question = question.endsWith('?') ? question : '$question?';
     }
 
     // 0. Câu thêm lịch nhắc nhưng thiếu nội dung: hỏi lại, không tạo gì.
@@ -104,6 +126,29 @@ class ScheduleChat {
     final startsWithCommand = _commandVerb.hasMatch(foldVietnamese(question));
     if (command.isValid || startsWithCommand) {
       return _fromCommand(command);
+    }
+
+    // Câu không theo mẫu lệnh: mạng nơ-ron đoán ý định, luật đọc chi tiết.
+    final guess = _looksLikeQuestion(folded)
+        ? null
+        : SentenceModel.instance?.intent(question);
+    final intent =
+        guess == null || guess.confidence < SentenceModel.minConfidence
+        ? null
+        : guess.label;
+    final guessed = switch (intent) {
+      'expense' || 'income' => _money(
+        question,
+        current,
+        history,
+        looksIncome: intent == 'income',
+      ),
+      'move_task' => _change(question, tasks, current, isMove: true),
+      'cancel_task' => _change(question, tasks, current, isMove: false),
+      _ => null,
+    };
+    if (guessed != null) {
+      return guessed;
     }
 
     // 2. "Tuần này tôi chi bao nhiêu?" là hỏi chi tiêu, không phải xem lịch.
@@ -176,7 +221,150 @@ class ScheduleChat {
             'nhé.',
       );
     }
+
+    // Việc không nói ngày giờ: luật không nhận ra, mạng nơ-ron thì có thể.
+    if (guess?.label == 'add_task' &&
+        guess!.confidence >= 0.5 &&
+        !_alreadyDone.hasMatch(folded)) {
+      final title = VoiceTaskParser.parse(question, now: current).title.trim();
+      if (title.isNotEmpty) {
+        return ScheduleReply(
+          text: 'Thêm "$title" vào danh sách việc? Việc này chưa có ngày giờ.',
+          action: ScheduleAction(
+            kind: ScheduleActionKind.add,
+            title: title,
+            categoryId: TaskCategorizer.suggest(title),
+          ),
+        );
+      }
+    }
+    if (intent == 'other') {
+      return const ScheduleReply(
+        text:
+            'Mình chỉ giúp được về công việc, chi tiêu và sức khỏe của bạn.\n'
+            '$helpText',
+      );
+    }
     return const ScheduleReply(text: helpText);
+  }
+
+  /// Phải thấy rõ là tiền: "35k", "1tr2", "250.000". Số điện thoại, cân nặng hay
+  /// số phòng thì không.
+  static final _moneyText = RegExp(
+    r'(?<![\d\p{L}])(?:\d[\d.,]*\s*(?:k|nghìn|nghin|ngàn|ngan|tr\d*|triệu|trieu|củ|đ|đồng|dong|vnd)(?![\p{L}])'
+    r'|[1-9]\d{0,2}(?:[.,]\d{3})+(?!\d)|[1-9]\d{0,4}000(?!\d))',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// "Sáng nay cà phê 35k". `null` khi không có số tiền, hoặc khi câu nói về
+  /// ngày sắp tới: "mai đóng tiền điện 500k" là việc cần làm, chưa phải đã chi.
+  static ScheduleReply? _money(
+    String question,
+    DateTime now,
+    Iterable<ExpenseModel>? history, {
+    required bool looksIncome,
+  }) {
+    final parsed = ExpenseTextParser.parse(question, now: now);
+    final amount = parsed.amount;
+    if (amount == null ||
+        amount <= 0 ||
+        !_moneyText.hasMatch(question) ||
+        foldVietnamese(question).contains('ngan sach')) {
+      return null;
+    }
+    final due = VoiceTaskParser.parse(question, now: now).dueDate;
+    if (due != null &&
+        due.isAfter(DateTime(now.year, now.month, now.day, 23, 59))) {
+      return null;
+    }
+    if (parsed.isTransfer) {
+      return const ScheduleReply(
+        text: 'Rút tiền chỉ là chuyển sang tiền mặt nên mình không ghi.',
+      );
+    }
+    final categoryId =
+        CategoryLearner.guess(
+          parsed.note,
+          isIncome: parsed.isIncome,
+          history: history ?? ExpenseDb.getAll(),
+        ) ??
+        defaultCategoryId(isIncome: parsed.isIncome);
+    final date = parsed.date;
+    return ScheduleReply(
+      text:
+          'Ghi ${parsed.isIncome ? 'thu' : 'chi'} ${formatMoney(amount)}, '
+          'nhóm ${expenseCategoryFor(categoryId).label}'
+          '${date == null ? '' : ', ngày ${_shortDate(date)}'}?'
+          // Luật và mạng nơ-ron nghĩ khác nhau thì nói thật là chưa chắc.
+          '${looksIncome == parsed.isIncome ? '' : '\nMình chưa chắc đây là thu hay chi, bạn kiểm tra giúp nhé.'}',
+      action: ScheduleAction(
+        kind: ScheduleActionKind.money,
+        title: parsed.note,
+        money: ParsedExpense(
+          note: parsed.note,
+          amount: amount,
+          isIncome: parsed.isIncome,
+          categoryId: categoryId,
+          date: date ?? now,
+        ),
+      ),
+    );
+  }
+
+  /// "Hoãn họp nhóm tới thứ sáu", "không đi bơi nữa": tìm đúng một việc có tên
+  /// nằm trong câu. `null` khi không có hoặc có nhiều, để luật sau xử lý.
+  static ScheduleReply? _change(
+    String question,
+    List<TaskModel> tasks,
+    DateTime now, {
+    required bool isMove,
+  }) {
+    final words = VietnameseWords(question);
+    final matches = tasks
+        .where(
+          (t) =>
+              !t.isCompleted &&
+              t.title.trim().isNotEmpty &&
+              words.contains(VietnameseWords(t.title).words.join(' ')),
+        )
+        .toList();
+    if (matches.length != 1) {
+      return null;
+    }
+    final task = matches.single;
+    if (!isMove) {
+      return ScheduleReply(
+        text: 'Hủy "${task.title}"?',
+        action: ScheduleAction(
+          kind: ScheduleActionKind.cancel,
+          title: task.title,
+          taskId: task.id,
+        ),
+      );
+    }
+    final parsed = VoiceTaskParser.parse(question, now: now);
+    final due = QuickScheduleCommandParser.movedDue(
+      task,
+      parsed.dueDate,
+      now: now,
+    );
+    if (due == null) {
+      return ScheduleReply(text: 'Bạn muốn dời "${task.title}" sang lúc nào?');
+    }
+    return ScheduleReply(
+      text: _withWarning(
+        'Dời "${task.title}" sang ${_formatSpan(due, parsed.endAt)}?',
+        parsed.warning,
+      ),
+      action: ScheduleAction(
+        kind: ScheduleActionKind.move,
+        title: task.title,
+        dueDate: due,
+        endAt: parsed.endAt,
+        taskId: task.id,
+      ),
+    );
   }
 
   /// "Thêm X lúc ...?", hoặc liệt kê từng ngày khi tạo nhiều việc.

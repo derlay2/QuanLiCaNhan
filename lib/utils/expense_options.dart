@@ -315,6 +315,13 @@ class ExpenseTextParser {
     'trúng thưởng',
     'trúng giải',
   ];
+
+  /// "rút 1tr", "rút hết 500k".
+  static final _bareWithdrawal = RegExp(
+    r'^\s*(?:rút|rut)\s+(?:(?:hết|het)\s+)?\d',
+    caseSensitive: false,
+  );
+
   static const _withdrawals = [
     'rút tiền',
     'rút atm',
@@ -627,7 +634,8 @@ class ExpenseTextParser {
       date: date,
       isTransfer:
           isIncome == null &&
-          words.containsAny(_withdrawals) &&
+          (words.containsAny(_withdrawals) ||
+              _bareWithdrawal.hasMatch(input)) &&
           !words.contains('phí'),
     );
   }

@@ -1,0 +1,4 @@
+# Câu do người thật đóng góp: không đưa lên kho mã.
+du_lieu/thu_thap/*
+!du_lieu/thu_thap/.gitkeep
+__pycache__/

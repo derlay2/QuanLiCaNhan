@@ -95,23 +95,21 @@ Model: Qwen2.5 1.5B Instruct, lượng tử hóa Q4_K_M (chạy bằng llama.cpp
 
 ## 6. Gợi ý danh mục chi tiêu (thuần Dart)
 
-Nguồn: `benchmark/category_benchmark_test.dart`. Chạy: `flutter test benchmark/category_benchmark_test.dart`.
-Bộ dữ liệu: 120 ghi chú tiếng Việt do người phát triển viết tay, 8 danh mục chi, 15 ghi chú mỗi danh mục.
-Đánh giá 5-fold chéo: mỗi lần học từ 96 ghi chú, kiểm tra trên 24 ghi chú.
+Nguồn: `benchmark/category_benchmark_test.dart`. Đo ngày 25/12/2026.
+Bộ dữ liệu: 120 ghi chú do người phát triển viết, 8 danh mục, 15 ghi chú mỗi danh mục. Naive Bayes được đánh giá
+5-fold chéo. Mạng nơ-ron không học thêm từ 120 ghi chú này, nhưng 38 ghi chú trùng y nguyên với từ vựng huấn luyện
+của nó, nên **cột cần dùng là 82 ghi chú không trùng**.
 
-| Cách đoán | Phủ (có trả lời) | Đúng khi trả lời | Đúng tổng thể |
-| --- | --- | --- | --- |
-| 1. Đa số | 100,0% | 12,5% | 12,5% |
-| 2. Từ khóa cố định | 66,7% | 83,8% | 55,8% |
-| 3. Naive Bayes đã học | 8,3% | 80,0% | 6,7% |
-| 4. Đường thực tế của app (học trước, rồi từ khóa) | 66,7% | 83,8% | 55,8% |
+| Cách đoán | Đúng tổng thể, cả 120 | Phủ, 82 không trùng | Đúng khi trả lời, 82 | **Đúng tổng thể, 82** |
+| --- | --- | --- | --- | --- |
+| Đa số | 12,5% | 100,0% | 13,4% | 13,4% |
+| Từ khóa cố định (cách cũ của app) | 55,8% | 63,4% | 82,7% | 52,4% |
+| Naive Bayes đã học | 6,7% | 9,8% | 75,0% | 7,3% |
+| Mạng nơ-ron | 82,5% | 85,4% | 90,0% | 76,8% |
+| **App hiện nay:** đã học, mạng nơ-ron, rồi từ khóa | 85,0% | 89,0% | 90,4% | **80,5%** |
 
-**Cách đọc:** Đường thực tế của app cho kết quả đúng như từ khóa, vì Naive Bayes hầu như không trả lời.
-Lý do: bộ dữ liệu này gần như mỗi ghi chú là một cụm từ riêng, nên hiếm khi có từ đã thấy trong lịch sử
-(điều kiện `tokens.any(vocabulary.contains)`). Trong dùng thực tế, người dùng lặp lại tên quán và cụm từ
-nhiều hơn, nên phủ của Naive Bayes sẽ cao hơn. Con số 8,3% là của bộ dữ liệu này, không phải của người dùng thật.
-
-**Hạn chế:** bộ dữ liệu do người phát triển viết, không phải dữ liệu thật; số liệu chỉ cho thấy so sánh tương đối.
+**Hạn chế:** từ vựng huấn luyện và 120 ghi chú đều do người phát triển viết, và thứ tự ghép được chọn trên chính bộ
+này. Cần đo lại trên câu của người thật (xem `ml/README.md`) trước khi nói về độ chính xác khi sử dụng.
 
 ## 7. Độ liên quan của ngữ cảnh trợ lý (thuần Dart, 500 câu)
 
@@ -166,6 +164,56 @@ Nguồn: `benchmark/life_context_benchmark_test.dart`. Chạy: `flutter test ben
 thu nhập, ngân sách còn lại, top 3 danh mục, BMI, buổi tập tuần này và lịch hôm nay.
 Không đo câu trả lời của model. Kết quả: **16/16 câu đủ số liệu**.
 Lưu ý: đáp án và dữ liệu mẫu do người phát triển viết, nên kết quả này chỉ cho biết ngữ cảnh đúng, không đo độ chính xác của model.
+
+## 9. Mạng nơ-ron hiểu câu, cụm từ chưa gặp (Python)
+
+Nguồn: `ml/huan_luyen.py`, kết quả ở `ml/ket_qua.json`. Giữ lại 20% cụm từ và mẫu câu, sinh 2.000 câu từ phần giữ
+lại, có bỏ dấu và gõ sai. Lặp 5 lần với cách chia khác nhau; ghi trung bình (thấp nhất - cao nhất).
+
+| Việc cần đoán | Naive Bayes | Mạng nơ-ron |
+| --- | --- | --- |
+| Ý định (7 loại) | 67,4% (60,3 - 70,5) | 67,2% (62,8 - 72,3) |
+| Danh mục chi (8 loại) | 46,1% (41,4 - 52,4) | 48,4% (44,0 - 55,6) |
+| Danh mục việc (4 loại) | 60,2% (54,0 - 67,9) | 65,9% (58,6 - 71,8) |
+
+**Cách đọc:** đây là phép thử khó, vì cả cụm từ lẫn mẫu câu đều mới. Ở phần ý định, mạng nơ-ron **không hơn** Naive
+Bayes. Dữ liệu tạm còn ít và do một nguồn viết; bước cải thiện tiếp theo là câu của người thật, không phải mạng lớn hơn.
+
+## 10. Dự đoán trễ hạn và dự báo chi tiêu (người dùng giả lập)
+
+Nguồn: `benchmark/prediction_benchmark_test.dart`, 100 người giả lập mỗi kiểu, học 120 việc rồi đoán 60 việc sau.
+
+| Kiểu người dùng | App bật dự đoán | Tỉ lệ trễ chung | Cảnh báo đúng | Bắt được việc trễ |
+| --- | --- | --- | --- | --- |
+| Hay trễ việc học | 93/100 | 30,1% | 80,6% | 56,0% |
+| Hay trễ cuối tuần và buổi tối | 96/100 | 38,0% | 72,2% | 42,9% |
+| Trễ ngẫu nhiên, không có quy luật | 3/100 | 36,7% | 33,3% | 3,0% |
+
+Dòng cuối là mong muốn: không có quy luật thì app im lặng. Học 400 việc mất khoảng 35 ms trên máy tính.
+
+| Dự báo vào ngày | Nhân đều theo ngày (cách cũ) | Dự báo mới |
+| --- | --- | --- |
+| 5 | sai 104,0% | sai 7,7% |
+| 10 | sai 65,7% | sai 7,1% |
+| 15 | sai 40,8% | sai 5,6% |
+| 20 | sai 18,5% | sai 4,0% |
+
+**Hạn chế:** quy luật do bộ sinh đặt ra, có tiền trọ trả một lần mỗi tháng, nên cách cũ bất lợi rõ. Số này cho biết
+thuật toán tìm lại được quy luật, **không phải** độ chính xác với người dùng thật.
+
+## 11. AI chia nhỏ việc bằng mô hình ngôn ngữ (máy ảo, bản debug)
+
+Đo ngày 25/12/2026 với mô hình đã tinh chỉnh `model-q4_k_m.gguf` (Qwen2.5 1.5B). Mỗi việc chạy một lần.
+
+| Bản lời nhắc | Việc có từ 2 bước dùng được |
+| --- | --- |
+| Đầu tiên, chỉ có lời dặn | 6/8, nhưng nhiều bước vô nghĩa |
+| Hiện nay, có 2 ví dụ mẫu và nhiệt độ 0,2 | 9/9 tên việc có dấu |
+
+Thời gian 6 - 13 giây mỗi việc, lần đầu 22 giây vì phải nạp mô hình. "Dùng được" nghĩa là qua bộ lọc và đúng chủ đề
+theo người phát triển đọc; vẫn có bước lạ, nên người dùng luôn phải chọn trước khi thêm. Tên việc **gõ không dấu**
+thì mô hình hay hiểu sai hẳn ("sinh nhat me" thành chuyện pha sữa), app hiện lời nhắc gõ có dấu. Chưa đo trên điện
+thoại, và chưa đo với mô hình gốc mà app tải về.
 
 ## Hạn chế cần nêu khi trình bày
 

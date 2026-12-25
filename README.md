@@ -212,7 +212,8 @@ dart run flutter_launcher_icons
 - `lib/database`: kho Hive cuc bo (`local_db.dart`, `expense_db.dart`) va
   `secure_boxes.dart` (ma hoa).
 - `lib/services`: dong bo Firestore, thong bao, bao thuc, Gmail, giong noi.
-- `lib/ai`: goi y, tro ly va ke hoach suc khoe (chay tren may).
+- `lib/ai`: goi y, tro ly, du doan tre han va ke hoach suc khoe (chay tren may).
+- `ml`: huan luyen mang no-ron hieu cau tieng Viet, xem `ml/README.md`.
 - `lib/utils`: parser, bo loc, dinh dang, import/export.
 - `test`: unit test va widget test.
 - `tool/spike`: ban thu nghiem LLM va TTS, khong thuoc ban app chinh.

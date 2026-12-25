@@ -9,6 +9,7 @@ enum SuggestionType {
   reminderLead,
   lateCategory,
   timeConflict,
+  lateRisk,
 }
 
 /// Hành động được thực hiện khi người dùng bấm "Áp dụng".

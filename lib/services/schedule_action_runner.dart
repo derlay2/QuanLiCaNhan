@@ -1,5 +1,7 @@
 import '../ai/schedule_chat.dart';
+import '../database/expense_db.dart';
 import '../database/local_db.dart';
+import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
 
 /// Thực hiện hành động trợ lý đề xuất, sau khi người dùng bấm xác nhận.
@@ -31,6 +33,19 @@ class ScheduleActionRunner {
       case ScheduleActionKind.cancel:
         await LocalDb.deleteTask(action.taskId!);
         return 'Đã hủy "${action.title}".';
+      case ScheduleActionKind.money:
+        final money = action.money!;
+        final categoryId =
+            money.categoryId ?? defaultCategoryId(isIncome: money.isIncome);
+        await ExpenseDb.add(
+          amount: money.amount!,
+          isIncome: money.isIncome,
+          categoryId: categoryId,
+          date: money.date ?? DateTime.now(),
+          note: money.note,
+        );
+        return 'Đã ghi ${money.isIncome ? 'thu' : 'chi'} '
+            '${formatMoney(money.amount!)}.';
     }
   }
 

@@ -337,6 +337,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ? 'Xong hết việc hôm nay, giỏi lắm!'
                 : 'Đã hoàn thành “${task.title}”',
           ),
+          persist: false,
           action: SnackBarAction(
             label: 'Hoàn tác',
             onPressed: () async {
@@ -490,6 +491,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final controller = ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('Đã xóa công việc'),
+        persist: false,
         action: SnackBarAction(
           label: 'Hoàn tác',
           onPressed: () async {

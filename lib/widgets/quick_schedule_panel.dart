@@ -165,6 +165,7 @@ class _QuickSchedulePanelState extends State<QuickSchedulePanel> {
       final snackBar = ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Đã hủy “${task.title}”'),
+          persist: false,
           action: SnackBarAction(
             label: 'Hoàn tác',
             onPressed: () async {

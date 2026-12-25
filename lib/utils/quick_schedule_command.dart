@@ -95,6 +95,7 @@ class QuickScheduleCommandParser {
         tasks: tasks,
         dueDate: destination.dueDate,
         endAt: destination.endAt,
+        now: now,
         warning: destination.dueDates.length > 1
             ? 'Một việc chỉ dời được sang một ngày, đang lấy ngày gần nhất.'
             : destination.warning,
@@ -115,12 +116,24 @@ class QuickScheduleCommandParser {
     );
   }
 
+  /// Hạn mới khi dời [task] sang [due]. Câu chỉ nói ngày thì bộ đọc câu đặt
+  /// 23:59; khi đó giữ giờ cũ của việc, trừ khi giờ đó hôm nay đã qua.
+  static DateTime? movedDue(TaskModel task, DateTime? due, {DateTime? now}) {
+    final old = task.dueDate;
+    if (due == null || old == null || due.hour != 23 || due.minute != 59) {
+      return due;
+    }
+    final kept = DateTime(due.year, due.month, due.day, old.hour, old.minute);
+    return kept.isBefore(now ?? DateTime.now()) ? due : kept;
+  }
+
   static QuickScheduleCommand _matchTasks({
     required QuickScheduleAction action,
     required String source,
     required List<TaskModel> tasks,
     DateTime? dueDate,
     DateTime? endAt,
+    DateTime? now,
     String? warning,
   }) {
     final open = tasks.where((task) => !task.isCompleted).toList();
@@ -149,7 +162,9 @@ class QuickScheduleCommandParser {
     }
     return QuickScheduleCommand(
       action: action,
-      dueDate: dueDate,
+      dueDate: matches.length == 1
+          ? movedDue(matches.single, dueDate, now: now)
+          : dueDate,
       endAt: endAt,
       warning: warning,
       candidates: matches,

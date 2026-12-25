@@ -66,7 +66,9 @@ class _FinanceScreenState extends State<FinanceScreen> {
   void _showMessage(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(content: Text(message), action: action));
+      ..showSnackBar(
+        SnackBar(content: Text(message), action: action, persist: false),
+      );
   }
 
   /// Cảnh báo khi khoản chi vừa thêm làm chạm 80% hoặc vượt ngân sách.

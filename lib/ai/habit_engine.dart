@@ -4,7 +4,9 @@ import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
+import 'late_risk.dart';
 import 'routine_engine.dart';
+import 'spending_forecast.dart';
 import 'suggestion.dart';
 
 /// Dữ liệu đầu vào cho [HabitEngine].
@@ -46,6 +48,7 @@ class HabitEngine {
   HabitEngine._();
 
   static List<Suggestion> taskSuggestions(HabitInput input) => [
+    ..._lateRisks(input),
     ?_reminderLead(input),
     ..._lateCategories(input),
     ..._recurringTasks(input),
@@ -82,8 +85,8 @@ class HabitEngine {
       return null; // Đã vượt: màn hình chi tiêu đã báo rõ.
     }
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
-    final perDay = spent / now.day;
-    final projected = (perDay * daysInMonth).round();
+    final forecast = SpendingForecast.of(input.expenses, now);
+    final projected = forecast.total;
     if (projected <= budget * 1.05) {
       return null;
     }
@@ -94,8 +97,9 @@ class HabitEngine {
       type: SuggestionType.budgetForecast,
       title: 'Có thể vượt ngân sách tháng này',
       message:
-          'Bạn đang chi khoảng ${formatMoneyShort(perDay.round())}/ngày. '
-          'Cứ đà này cuối tháng sẽ chi ${formatMoneyShort(projected)}, '
+          'Bạn đang chi khoảng ${formatMoneyShort(forecast.perDay)}/ngày'
+          '${forecast.upcomingFixed == 0 ? '' : ', và còn khoảng ${formatMoneyShort(forecast.upcomingFixed)} khoản cố định chưa trả'}. '
+          'Dự báo cuối tháng sẽ chi ${formatMoneyShort(projected)}, '
           'vượt ${formatMoneyShort(projected - budget)}. Để giữ ngân sách, '
           'mỗi ngày còn lại nên chi tối đa ${formatMoneyShort(allowedPerDay)}.',
       icon: Icons.trending_up_rounded,
@@ -314,6 +318,40 @@ class HabitEngine {
       action: SetReminderAction(next),
       actionLabel: 'Nhắc ${reminderLeadLabel(next)}',
     );
+  }
+
+  /// Việc sắp tới hạn mà mô hình học từ lịch sử cho là dễ trễ nhất.
+  static List<Suggestion> _lateRisks(HabitInput input) {
+    final now = input.now;
+    final model = LateRiskModel.train(input.tasks, now);
+    if (model == null) {
+      return const [];
+    }
+    final risky = <(TaskModel, LateRisk)>[
+      for (final task in input.tasks)
+        if (task.dueDate case final due?
+            when due.isAfter(now) && due.difference(now).inDays < 7)
+          if (model.riskOf(task) case final risk? when risk.probability >= 0.6)
+            (task, risk),
+    ]..sort((a, b) => b.$2.probability.compareTo(a.$2.probability));
+    return [
+      for (final (task, risk) in risky.take(2))
+        Suggestion(
+          id: 'late_risk:${task.id}',
+          type: SuggestionType.lateRisk,
+          title: '"${task.title}" dễ bị trễ',
+          message:
+              'Khả năng trễ khoảng ${(risk.probability * 100).round()}%, học từ '
+              'thói quen của bạn: ${risk.reason}. Nên bắt đầu sớm hơn.',
+          icon: Icons.timelapse_rounded,
+          color: const Color(0xFFC64B3C),
+          weight: 0.85,
+          action: task.priorityLevel < 2
+              ? RaisePriorityAction([task.id])
+              : null,
+          actionLabel: task.priorityLevel < 2 ? 'Tăng ưu tiên' : null,
+        ),
+    ];
   }
 
   static List<Suggestion> _lateCategories(HabitInput input) {

@@ -38,6 +38,7 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     '3 ngày tới',
     'Việc nào quá hạn?',
     'Thêm Nộp báo cáo mai 17h',
+    'Sáng nay cà phê 35k',
   ];
 
   final _input = TextEditingController();
@@ -45,8 +46,9 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
   final _lines = <_ChatLine>[
     _ChatLine(
       text:
-          'Mình có thể đặt lịch, dời hoặc hủy việc, và tóm tắt tuần này hoặc '
-          'vài ngày tới. Bạn gõ hoặc nhấn giữ micro để nói.',
+          'Mình có thể đặt lịch, dời hoặc hủy việc, ghi thu chi, và tóm tắt '
+          'tuần này hoặc vài ngày tới. Bạn cứ gõ tự nhiên, hoặc nhấn giữ micro '
+          'để nói.',
     ),
   ];
   bool _working = false;

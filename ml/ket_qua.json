@@ -1,0 +1,42 @@
+{
+  "so_nguoi_hoc": 0,
+  "so_nguoi_kiem_tra": 0,
+  "cum_tu_chua_gap_du_lieu_tam": {
+    "intent": {
+      "naive_bayes": {
+        "trung_binh": 0.674,
+        "thap_nhat": 0.603,
+        "cao_nhat": 0.705
+      },
+      "mang_no_ron": {
+        "trung_binh": 0.672,
+        "thap_nhat": 0.628,
+        "cao_nhat": 0.723
+      }
+    },
+    "expense": {
+      "naive_bayes": {
+        "trung_binh": 0.461,
+        "thap_nhat": 0.414,
+        "cao_nhat": 0.524
+      },
+      "mang_no_ron": {
+        "trung_binh": 0.484,
+        "thap_nhat": 0.44,
+        "cao_nhat": 0.556
+      }
+    },
+    "task": {
+      "naive_bayes": {
+        "trung_binh": 0.602,
+        "thap_nhat": 0.54,
+        "cao_nhat": 0.679
+      },
+      "mang_no_ron": {
+        "trung_binh": 0.659,
+        "thap_nhat": 0.586,
+        "cao_nhat": 0.718
+      }
+    }
+  }
+}

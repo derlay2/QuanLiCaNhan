@@ -198,9 +198,17 @@ class LocalAssistantLlm {
   }
 
   /// Gom toàn bộ đầu ra của model rồi trả về một lần, để kiểm tra trước khi hiển thị.
-  static Future<String> replyAll(String prompt, {String? instruction}) async {
+  static Future<String> replyAll(
+    String prompt, {
+    String? instruction,
+    double? temperature,
+  }) async {
     final buffer = StringBuffer();
-    await for (final token in reply(prompt, instruction: instruction)) {
+    await for (final token in reply(
+      prompt,
+      instruction: instruction,
+      temperature: temperature,
+    )) {
       buffer.write(token);
     }
     return buffer.toString();
@@ -227,7 +235,11 @@ class LocalAssistantLlm {
   }
 
   /// Trả lời [prompt] theo từng token.
-  static Stream<String> reply(String prompt, {String? instruction}) async* {
+  static Stream<String> reply(
+    String prompt, {
+    String? instruction,
+    double? temperature,
+  }) async* {
     _running++;
     _idleTimer?.cancel();
     InferenceModel? model;
@@ -236,6 +248,7 @@ class LocalAssistantLlm {
       model = await FlutterEdgeAi.getActiveModel(maxTokens: 2048);
       final chat = await model.openChat(
         systemInstruction: instruction ?? systemInstruction,
+        temperature: temperature,
         maxOutputTokens: 160,
       );
       try {

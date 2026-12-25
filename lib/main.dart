@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alarm/alarm.dart';
 import 'package:flutter/material.dart';
 
+import 'ai/sentence_model.dart';
 import 'ai/suggestion_feedback.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -52,6 +53,7 @@ Future<void> main() async {
   );
   unawaited(HomeWidgetService.requestRefresh());
   await SuggestionFeedback.init();
+  await SentenceModel.load();
   runApp(const MyApp());
 }
 

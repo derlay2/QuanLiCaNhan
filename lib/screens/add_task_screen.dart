@@ -12,6 +12,7 @@ import '../utils/task_options.dart';
 import '../utils/voice_task_parser.dart';
 import '../widgets/detection_chip.dart';
 import '../widgets/hold_to_talk_button.dart';
+import '../widgets/task_breakdown_sheet.dart';
 import '../widgets/task_history_card.dart';
 import '../utils/app_log.dart';
 
@@ -215,6 +216,31 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
       _subtasks.add(SubTask(title: title));
       _subtaskController.clear();
     });
+  }
+
+  /// Nhờ AI trên máy chia việc thành các bước, người dùng chọn rồi mới thêm.
+  Future<void> _breakDown() async {
+    final title = _titleController.text.trim();
+    if (title.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(content: Text('Hãy nhập tên công việc trước')),
+        );
+      return;
+    }
+    // Không thì đóng bảng xong bàn phím lại bật lên, che mất các việc con.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final steps = await showTaskBreakdown(
+      context,
+      title: title,
+      note: _noteController.text,
+    );
+    if (steps != null && mounted) {
+      setState(
+        () => _subtasks.addAll([for (final s in steps) SubTask(title: s)]),
+      );
+    }
   }
 
   Future<void> _addAttachments({required bool imagesOnly}) async {
@@ -886,11 +912,22 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          _subtasks.isEmpty
-              ? 'Việc con'
-              : 'Việc con ($done/${_subtasks.length})',
-          style: const TextStyle(fontWeight: FontWeight.w700),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _subtasks.isEmpty
+                    ? 'Việc con'
+                    : 'Việc con ($done/${_subtasks.length})',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _breakDown,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              label: const Text('AI chia nhỏ'),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         Container(
