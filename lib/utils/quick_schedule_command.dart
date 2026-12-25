@@ -46,10 +46,32 @@ class QuickScheduleCommandParser {
     r'^(?:hủy|huy|xóa|xoa)\s+',
     caseSensitive: false,
   );
+  static const _moveVerb = r'^(?:dời|doi|đổi|chuyển|chuyen)\s+';
   static final _moveCommand = RegExp(
-    r'^(?:dời|doi|chuyển|chuyen)\s+(.+?)\s+(?:sang|qua)\s+(.+)$',
+    '$_moveVerb(.+?)\\s+(?:sang|qua)\\s+(.+)\$',
     caseSensitive: false,
   );
+
+  /// Chỉ xét khi câu không có "sang". Không nhận "toi" gõ thiếu dấu, vì có thể
+  /// là "tối".
+  static final _moveUntil = RegExp(
+    '$_moveVerb(.+?)\\s+(?:tới|đến|den|thành|thanh|vào|vao)\\s+(.+)\$',
+    caseSensitive: false,
+  );
+
+  static final _moneyTransfer = RegExp(
+    r'^(?:chuyển|chuyen|đổi|doi)\s+(?:khoản|khoan|tiền|tien)(?=\s|$)',
+    caseSensitive: false,
+  );
+
+  static RegExpMatch? _moveMatch(String command) =>
+      _moneyTransfer.hasMatch(command)
+      ? null
+      : _moveCommand.firstMatch(command) ?? _moveUntil.firstMatch(command);
+
+  /// Câu có đủ dạng "dời ... sang ...". "Chuyển nhà", "đổi dầu xe" và "chuyển
+  /// khoản cho mẹ" thì không phải.
+  static bool isMove(String input) => _moveMatch(input.trim()) != null;
 
   static QuickScheduleCommand parse(
     String input,
@@ -81,7 +103,7 @@ class QuickScheduleCommandParser {
       );
     }
 
-    final moveMatch = _moveCommand.firstMatch(command);
+    final moveMatch = _moveMatch(command);
     if (moveMatch != null) {
       final destination = VoiceTaskParser.parse(moveMatch.group(2)!, now: now);
       if (destination.dueDate == null) {

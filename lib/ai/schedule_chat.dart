@@ -89,7 +89,7 @@ class ScheduleChat {
   /// "nộp báo cáo rồi", "học xong" kể việc đã làm, không phải việc cần thêm.
   static final _alreadyDone = RegExp(r' (roi|xong)(?= )');
 
-  static final _commandVerb = RegExp(r'^(them|tao|huy|xoa|doi|chuyen)(\s|$)');
+  static final _commandVerb = RegExp(r'^(them|tao|huy|xoa)(\s|$)');
 
   /// Câu thêm lịch nhắc chỉ có từ lệnh, không có nội dung: "thêm lịch nhắc".
   static final _reminderIntent = RegExp(r'^(them|tao|dat|ghi|nhac)(\s|$)');
@@ -105,7 +105,8 @@ class ScheduleChat {
 
   /// Câu bắt đầu bằng động từ lệnh thì luật xử lý, mạng nơ-ron không xét tới.
   static bool isCommand(String input) =>
-      _commandVerb.hasMatch(foldVietnamese(input));
+      _commandVerb.hasMatch(foldVietnamese(input)) ||
+      QuickScheduleCommandParser.isMove(input);
 
   /// [data] và [history] chỉ cần khi test; app để trống và dữ liệu được đọc từ máy.
   ///
@@ -173,12 +174,15 @@ class ScheduleChat {
       return ScheduleReply(text: fact);
     }
 
-    // "Chị Lan chuyển cho mình 300k": ai đưa tiền cho ai đã rõ, không cần đoán.
-    if (!_looksLikeQuestion(folded) &&
-        ExpenseTextParser.parse(question, now: current).isReceived) {
-      final received = _money(question, current, history, looksIncome: true);
-      if (received != null) {
-        return received;
+    // "Chị Lan chuyển cho mình 300k", "chuyển khoản cho mẹ 1tr": ai đưa tiền cho
+    // ai đã rõ, không cần đoán.
+    if (!_looksLikeQuestion(folded)) {
+      final money = ExpenseTextParser.parse(question, now: current);
+      final clear = money.isReceived || money.isSent
+          ? _money(question, current, history, looksIncome: money.isIncome)
+          : null;
+      if (clear != null) {
+        return clear;
       }
     }
 

@@ -242,6 +242,7 @@ class ParsedExpense {
     this.date,
     this.isTransfer = false,
     this.isReceived = false,
+    this.isSent = false,
   });
 
   final String note;
@@ -256,6 +257,9 @@ class ParsedExpense {
   /// Câu nói rõ tiền đi về phía mình ("Nam trả mình", "được hoàn"), không chỉ
   /// đoán từ một danh từ như "lương".
   final bool isReceived;
+
+  /// Câu nói rõ mình chuyển tiền cho người khác: "chuyển khoản cho mẹ".
+  final bool isSent;
 }
 
 /// Phân tích câu nhập nhanh như "cà phê 35k", "lương 15tr", "đổ xăng 1tr2
@@ -326,6 +330,28 @@ class ExpenseTextParser {
   ];
 
   static const _me = ['mình', 'tôi', 'tớ', 'tao'];
+
+  /// "Chuyển khoản cho mẹ". "Mẹ chuyển khoản" hay "chuyển khoản cho mình" thì
+  /// không phải.
+  static bool _sentByMe(VietnameseWords sentence) {
+    var from = 0;
+    while (from < sentence.words.length &&
+        VietnameseWords(sentence.words[from]).containsAny(_fillers)) {
+      from++;
+    }
+    final words = VietnameseWords(sentence.words.skip(from).join(' '));
+    for (final phrase in const [
+      'chuyển khoản cho',
+      'chuyển tiền cho',
+      'chuyển cho',
+    ]) {
+      if (words.indexOf(phrase) == 0) {
+        final to = words.words.skip(phrase.split(' ').length);
+        return to.isNotEmpty && !VietnameseWords(to.first).containsAny(_me);
+      }
+    }
+    return false;
+  }
 
   /// "Nam trả mình", "chị Lan chuyển cho mình", "mẹ gửi": tiền đi về phía mình.
   static bool _givenToMe(VietnameseWords sentence) {
@@ -684,6 +710,7 @@ class ExpenseTextParser {
               _bareWithdrawal.hasMatch(input)) &&
           !words.contains('phí'),
       isReceived: income && (words.containsAny(_winning) || _givenToMe(words)),
+      isSent: !income && _sentByMe(words),
     );
   }
 

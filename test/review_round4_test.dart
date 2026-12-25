@@ -510,4 +510,64 @@ void main() {
       expect(ask('Thi ngày 15 tháng 13').text, contains('không có trong lịch'));
     });
   });
+
+  group('"Đổi" và "chuyển"', () {
+    test('đổi lịch một việc đang có', () {
+      final cases = {
+        'đổi lịch họp nhóm sang 27/12 10h': DateTime(2026, 12, 27, 10),
+        'doi lich hop nhom sang 27/12 10h': DateTime(2026, 12, 27, 10),
+        'đổi giờ họp nhóm thành 27/12 16h': DateTime(2026, 12, 27, 16),
+        'dời họp nhóm tới 28/12 9h': DateTime(2026, 12, 28, 9),
+        'chuyển họp nhóm sang 27/12 10h': DateTime(2026, 12, 27, 10),
+        'đổi họp nhóm 27/12 10h': DateTime(2026, 12, 27, 10),
+      };
+      cases.forEach((text, due) {
+        final action = ask(text).action;
+        expect(action?.kind, ScheduleActionKind.move, reason: text);
+        expect(action?.taskId, '1', reason: text);
+        expect(action?.dueDate, due, reason: text);
+      });
+    });
+
+    test('chuyển tiền cho người khác là khoản chi', () {
+      for (final text in [
+        'chuyển khoản cho mẹ 1tr',
+        'chuyen khoan cho me 1tr',
+        'mình chuyển tiền cho Nam 1tr',
+        'chuyển cho chị Lan 1tr',
+      ]) {
+        final money = ask(text).action?.money;
+        expect(money?.amount, 1000000, reason: text);
+        expect(money?.isIncome, isFalse, reason: text);
+      }
+    });
+
+    test('tiền chuyển về phía mình không bị ghi thành chi', () {
+      for (final text in [
+        'chuyển khoản cho mình 1tr',
+        'mẹ chuyển khoản cho mình 1tr',
+      ]) {
+        final reply = ask(text);
+        expect(
+          reply.action?.money?.isIncome ?? reply.choices.contains('income'),
+          isTrue,
+          reason: '$text: ${reply.text}',
+        );
+      }
+    });
+
+    test('việc bắt đầu bằng "đổi", "chuyển" vẫn thêm được', () {
+      for (final text in ['đổi dầu xe mai 9h', 'chuyển nhà chủ nhật 8h']) {
+        expect(ask(text).action?.kind, ScheduleActionKind.add, reason: text);
+      }
+    });
+
+    test('dời việc không có trong danh sách vẫn báo không thấy', () {
+      for (final text in ['dời đi bơi sang mai', 'chuyển đi bơi sang mai']) {
+        final reply = ask(text);
+        expect(reply.action, isNull, reason: text);
+        expect(reply.text, contains('Không tìm thấy'), reason: text);
+      }
+    });
+  });
 }
