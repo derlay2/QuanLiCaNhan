@@ -23,6 +23,7 @@ class SentenceModel {
     this._table,
     this._layers,
     this.labels,
+    this._tell,
   );
 
   /// Đọc tệp do `ml/huan_luyen.py` xuất ra: tiêu đề JSON, bảng véc-tơ int8 rồi
@@ -67,6 +68,13 @@ class SentenceModel {
       table,
       layers,
       labels,
+      head['tell'] is Map
+          ? (
+              weights: data.buffer.asInt8List(base + offset, buckets),
+              scale: (head['tell']['scale'] as num).toDouble(),
+              bias: (head['tell']['bias'] as num).toDouble(),
+            )
+          : null,
     );
   }
 
@@ -74,6 +82,9 @@ class SentenceModel {
 
   /// Dưới mức này thì coi như không biết, để luật cũ quyết định.
   static const minConfidence = 0.6;
+
+  /// Từ mức này thì coi là câu kể hoặc bảo đừng làm. Đo ở `ml/ket_qua.json`.
+  static const tellFrom = 0.7;
 
   /// `null` khi chưa nạp hoặc nạp lỗi. Khi đó app chạy bằng luật như trước.
   static SentenceModel? instance;
@@ -91,6 +102,7 @@ class SentenceModel {
   final double _scale;
   final Int8List _table;
   final Map<String, Float32List> _layers;
+  final ({Int8List weights, double scale, double bias})? _tell;
 
   /// Các nhãn của từng đầu ra: `intent`, `expense`, `task`.
   final Map<String, List<String>> labels;
@@ -193,6 +205,25 @@ class SentenceModel {
     }
     return (label: labels[head]![best], confidence: p[best]);
   }
+
+  /// Xác suất câu chỉ kể ("hôm nay kẹt xe quá") hoặc bảo đừng làm ("khoan bỏ họp
+  /// nhóm"), chứ không nhờ thêm, dời, hủy hay ghi tiền.
+  double tellProbability(String text) {
+    final tell = _tell;
+    final features = _features(text);
+    if (tell == null || features.isEmpty) {
+      return 0;
+    }
+    var sum = 0;
+    for (final feature in features) {
+      sum += tell.weights[feature];
+    }
+    final score = sum * tell.scale / math.sqrt(features.length) + tell.bias;
+    return 1 / (1 + math.exp(-score));
+  }
+
+  static bool isTelling(String text) =>
+      (instance?.tellProbability(text) ?? 0) >= tellFrom;
 
   Guess intent(String text) => _best(text, 'intent');
 

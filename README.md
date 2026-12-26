@@ -75,7 +75,7 @@ flutter analyze
 flutter test
 ```
 
-200 ca thu tren may ao Android (kho ma hoa va giao dien that):
+222 ca thu tren may ao Android (kho ma hoa va giao dien that):
 
 ```bash
 flutter test integration_test/life_links_device_test.dart -d emulator-5554

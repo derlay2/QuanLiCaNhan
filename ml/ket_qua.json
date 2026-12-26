@@ -38,5 +38,9 @@
         "cao_nhat": 0.718
       }
     }
+  },
+  "nho_hay_ke_cum_tu_chua_gap": {
+    "nhan_ra_cau_ke_hoac_phu_dinh": 0.525,
+    "chan_nham_cau_nho_that": 0.046
   }
 }

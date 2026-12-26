@@ -361,7 +361,9 @@ class ExpenseTextParser {
         VietnameseWords(words[index]).containsAny(expected);
 
     for (var i = 0; i < words.length; i++) {
-      if (!isOneOf(i, const ['trả', 'chuyển', 'gửi', 'đưa', 'cho', 'biếu'])) {
+      if (!isOneOf(i, const [
+        'trả', 'chuyển', 'gửi', 'đưa', 'cho', 'biếu', 'tặng', 'thưởng', //
+      ])) {
         continue;
       }
       final before = VietnameseWords(words.take(i).join(' '));
@@ -379,13 +381,106 @@ class ExpenseTextParser {
         next++;
       }
       if (isOneOf(next, _me) ||
-          (next == words.length &&
-              fromGiver &&
-              isOneOf(i, const ['gửi', 'chuyển', 'đưa']))) {
+          (next == words.length && fromGiver && !isOneOf(i, const ['trả']))) {
         return true;
       }
     }
     return false;
+  }
+
+  static const _notLent = {'xe', 'sách', 'đồ', 'nhà', 'phòng', 'máy'};
+
+  /// "Vay Nam", "mượn chị Hoa", "xin mẹ", "đòi nợ": tiền về tay mình. "Cho Nam
+  /// vay" thì không. So đúng dấu, vì "muon" thường là "muốn", "doi" là "đổi".
+  static bool _borrowed(VietnameseWords sentence) {
+    final words = sentence.words
+        .skipWhile((word) => const {'đi', 'hỏi'}.contains(word))
+        .toList();
+    if (words.length < 2) {
+      return false;
+    }
+    final next = VietnameseWords(words[1]);
+    final fromSomeone = next.containsAny(_givers) || next.contains('tiền');
+    return switch (words.first) {
+      'vay' => !sentence.contains('trả góp'),
+      'mượn' => !next.containsAny(_notLent),
+      'muon' || 'xin' => fromSomeone,
+      'đòi' => true,
+      'doi' => next.contains('nợ'),
+      _ => false,
+    };
+  }
+
+  static const _payVerbs = [
+    'trả', 'mua', 'đóng', 'nộp', 'thanh toán', 'chuyển', 'gửi', 'nạp', 'sắm', //
+    'đặt',
+  ];
+  static const _notDone = [
+    'chưa', 'không', 'ko', 'khỏi', 'đừng', 'chẳng', 'chả', 'suýt', 'xém', //
+    'quên', 'nhịn',
+  ];
+  static const _notDoneFillers = [
+    'kịp', 'có', 'được', 'cần', 'phải', 'muốn', 'dám', 'thèm', 'tiền', 'thì', //
+    'nữa',
+  ];
+
+  /// Tiền mới nằm trong ý định, chưa ra khỏi túi.
+  static const _saving = [
+    'để dành', 'tiết kiệm được', 'gom đủ', 'gom được', 'mục tiêu', 'ước gì', //
+    'giá mà', 'còn thiếu', 'còn nợ', 'bỏ ống',
+  ];
+
+  /// Có các từ này thì "đắt quá" là chê món đã mua.
+  static const _bought = [
+    'mua', 'trả', 'ăn', 'uống', 'hết', 'mất', 'tốn', 'đóng', 'nộp', 'đổ', //
+    'chi', 'tiêu', 'cắt', 'đi', 'vừa', 'đã', 'hôm qua', 'hôm nay', 'tối qua',
+    'sáng nay', 'trưa nay', 'chiều nay', 'tối nay',
+  ];
+  static final _priceRemark = RegExp(
+    r'(?:^|\s)(?:đắt|mắc|rẻ|dat qua|mac qua|re qua)'
+    r'(?:\s+(?:quá|qua|thế|vậy|ghê|lắm|thật|nhỉ|đấy))*[\s.!]*$',
+    caseSensitive: false,
+    unicode: true,
+  );
+
+  /// "Chưa trả tiền điện 500k", "suýt mua áo 300k", "để dành 5tr", "áo 300k đắt
+  /// quá": có số tiền nhưng chưa có đồng nào ra khỏi túi.
+  static bool isNotPaidYet(String text) {
+    final sentence = VietnameseWords(text);
+    final words = sentence.words;
+    bool isOneOf(int index, List<String> expected) =>
+        index >= 0 &&
+        index < words.length &&
+        VietnameseWords(words[index]).containsAny(expected);
+
+    var firstPaid = words.length;
+    for (var i = 0; i < words.length; i++) {
+      final rest = VietnameseWords(words.skip(i).take(2).join(' '));
+      if (!_payVerbs.any((verb) => rest.indexOf(verb) == 0)) {
+        continue;
+      }
+      var before = i - 1;
+      while (isOneOf(before, _notDoneFillers)) {
+        before--;
+      }
+      // "Suýt quên trả", "đừng quên trả" không có nghĩa là quên trả.
+      final forgotNot =
+          isOneOf(before, const ['quên']) && isOneOf(before - 1, _notDone);
+      if (isOneOf(before, _notDone) &&
+          (!forgotNot || isOneOf(before - 1, const ['chưa']))) {
+        return true;
+      }
+      if (firstPaid > i) {
+        firstPaid = i;
+      }
+    }
+    final saving = _saving
+        .map(sentence.indexOf)
+        .where((position) => position != -1);
+    if (saving.any((position) => position < firstPaid)) {
+      return true;
+    }
+    return _priceRemark.hasMatch(text) && !sentence.containsAny(_bought);
   }
 
   /// "rút 1tr", "rút hết 500k".
@@ -489,7 +584,7 @@ class ExpenseTextParser {
       return next.containsAny(_giving);
     }
 
-    if (words.containsAny(_winning) || _givenToMe(words)) {
+    if (words.containsAny(_winning) || _givenToMe(words) || _borrowed(words)) {
       return true;
     }
     if (_payingFirst.any(startsWith) && !startsWith('cho thuê')) {
@@ -631,7 +726,35 @@ class ExpenseTextParser {
     unicode: true,
   );
 
-  static bool mentionsMoney(String text) => _moneyText.hasMatch(text);
+  /// "10k view", "2.000 từ", "chạy 5k": đếm thứ khác, không phải tiền.
+  static final _countText = RegExp(
+    r'\d[\d.,]*\s*(?:k|nghìn|nghin|ngàn|ngan|triệu|trieu|tr)?\s*'
+    r'(?:bước|buoc|từ|chữ|chu|view|views|follow|follows|sub|like|lượt|luot|'
+    r'calo|kcal|mét|met|m|km|trang|người|nguoi|sản phẩm|san pham|cây|tờ|câu)'
+    r'(?![\p{L}\d])',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _distance = RegExp(
+    r'(?<=^\s*(?:chạy|chay|chạy bộ|chay bo|đi bộ|di bo|đạp xe|dap xe|bơi|boi)\s+)'
+    r'\d{1,3}\s*k(?![\p{L}\d])',
+    caseSensitive: false,
+    unicode: true,
+  );
+  static final _bareNumber = RegExp(r'\d$');
+
+  static Iterable<String> _moneyIn(String text) => _moneyText
+      .allMatches(text.replaceAll(_distance, ' ').replaceAll(_countText, ' '))
+      .map((match) => match.group(0)!);
+
+  static bool mentionsMoney(String text) => _moneyIn(text).isNotEmpty;
+
+  /// Có số tiền viết kèm đơn vị ("500k", "2 tỷ"), không chỉ là "199.000".
+  static bool hasMoneyUnit(String text) => _moneyIn(text).any(
+    (money) =>
+        !_bareNumber.hasMatch(money) ||
+        money.contains(RegExp(r'\p{L}', unicode: true)),
+  );
 
   /// [isIncome] do người dùng chọn thì được dùng thay cho phần đoán.
   static ParsedExpense parse(String input, {DateTime? now, bool? isIncome}) {
@@ -722,7 +845,11 @@ class ExpenseTextParser {
           (words.containsAny(_withdrawals) ||
               _bareWithdrawal.hasMatch(input)) &&
           !words.contains('phí'),
-      isReceived: income && (words.containsAny(_winning) || _givenToMe(words)),
+      isReceived:
+          income &&
+          (words.containsAny(_winning) ||
+              _givenToMe(words) ||
+              _borrowed(words)),
       isSent: !income && _sentByMe(words),
     );
   }

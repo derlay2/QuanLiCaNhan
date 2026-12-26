@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../ai/personal_memory.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../utils/app_log.dart';
@@ -457,6 +458,7 @@ class NotificationService {
       final task = LocalDb.getTask(taskId);
       if (task != null && !task.isCompleted) {
         await LocalDb.toggleCompleted(taskId);
+        await PersonalMemory.askMoneyLater(taskId);
         changed = true;
       }
     }

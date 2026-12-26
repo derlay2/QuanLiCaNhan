@@ -296,6 +296,7 @@ class HabitEngine {
     for (final e in _spending(input)) {
       final topic = TaskMoney.topic(e.note);
       if (topic.isEmpty ||
+          SpendingForecast.isEnded(e) ||
           _monthIndex(e.date) < current - 3 ||
           _monthIndex(e.date) > current) {
         continue;

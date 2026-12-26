@@ -32,6 +32,11 @@ void main() {
             as List;
     expect(cases, isNotEmpty);
     for (final item in cases.cast<Map<String, dynamic>>()) {
+      expect(
+        SentenceModel.instance!.tellProbability(item['cau'] as String),
+        closeTo(item['tell'] as num, 0.001),
+        reason: item['cau'] as String,
+      );
       for (final head in ['intent', 'expense', 'task']) {
         final actual = SentenceModel.instance!.probabilities(
           item['cau'] as String,

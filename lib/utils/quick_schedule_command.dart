@@ -43,7 +43,7 @@ class QuickScheduleCommandParser {
     caseSensitive: false,
   );
   static final _cancelPrefix = RegExp(
-    r'^(?:hủy|huy|xóa|xoa)\s+',
+    r'^(?:hủy|huỷ|huy|xóa|xoá|xoa)\s+',
     caseSensitive: false,
   );
   static const _moveVerb = r'^(?:dời|doi|đổi|chuyển|chuyen)\s+';

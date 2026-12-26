@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alarm/alarm.dart';
 import 'package:flutter/material.dart';
 
+import '../ai/personal_memory.dart';
 import '../database/local_db.dart';
 import '../models/task_model.dart';
 import '../services/alarm_service.dart';
@@ -125,8 +126,11 @@ class _AlarmScreenState extends State<AlarmScreen>
     final task = _task;
     if (task != null && !task.isCompleted) {
       await LocalDb.toggleCompleted(task.id);
+      await PersonalMemory.askMoneyLater(task.id);
     }
     _close();
+    // Trang chính vẽ lại và hỏi ghi tiền nếu việc này có tốn tiền.
+    LocalDb.notifyExternalChange();
   }
 
   String _two(int value) => value.toString().padLeft(2, '0');

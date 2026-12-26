@@ -4,7 +4,12 @@ Mạng nơ-ron nhỏ (0,5 MB) đi kèm app, chạy khi không có mạng. Mỗi 
 quả: ý định (thêm, dời, hủy việc, hỏi, khoản chi, khoản thu, khác), danh mục chi
 tiêu và danh mục công việc. Số tiền và ngày giờ vẫn do luật đọc.
 
-Kiến trúc: từ, từ bỏ dấu, cặp từ và cụm 3 chữ cái → băm vào 16.384 ô → véc-tơ 32
+Ngoài ra có một phần nhỏ học riêng (16 KB, tuyến tính trên cùng đặc trưng) cho
+biết câu là **nhờ làm** hay chỉ **kể / bảo đừng làm**: "khoan bỏ họp nhóm", "sáng
+nay kẹt xe quá". Từng thử dồn các câu này vào mạng chính, nhưng phần đoán ý định
+giảm khoảng 3 điểm trên cụm từ chưa gặp, nên tách ra và mạng chính giữ nguyên.
+
+Kiến trúc mạng chính: từ, từ bỏ dấu, cặp từ và cụm 3 chữ cái → băm vào 16.384 ô → véc-tơ 32
 chiều (int8) → lớp ẩn 64 ReLU → 3 đầu ra softmax. Viết bằng numpy trong
 `mang.py`, chạy lại bằng Dart trong `lib/ai/sentence_model.dart`. Test
 `test/sentence_model_test.dart` đối chiếu hai bản cho cùng kết quả.

@@ -262,7 +262,11 @@ Nguồn: `benchmark/task_money_benchmark_test.dart`. Đo ngày 25/12/2026. Chỉ
 số tiền, app phải tự nhận ra từ các khoản người dùng từng ghi. Tên việc, ghi chú và số tiền do người phát triển đặt
 ra, nên bảng này **không phải độ chính xác với người thật**.
 
-| Chỉ số | Kết quả |
+**Đính chính (26/12/2026).** Con số "hỏi nhầm 0%" dưới đây chỉ đúng với tên việc không có con số nào. Bản đầu không
+đo tên việc có con số, và khi đo thì app hỏi nhầm 39/42 ("Đi bộ 10000 bước", "Báo cáo doanh thu 500 triệu"). Xem bảng
+thứ hai.
+
+| Tên việc không có con số | Kết quả |
 | --- | --- |
 | Việc có tốn tiền, app có hỏi | 71,8% (1.436/2.000) |
 | Việc không tốn tiền, app hỏi nhầm | 0% (0/8.000 lượt, trên 40 tên việc) |
@@ -273,9 +277,41 @@ App bỏ sót khi tên việc khác hẳn ghi chú cũ: "Gia hạn mạng" với
 "Trả tiền internet" với "Internet FPT". Cách ghép này so từ chứ không hiểu nghĩa. Cách ghép được chọn để ít hỏi nhầm,
 đổi lại chịu bỏ sót. Số tiền đoán là trung vị của ba lần gần nhất, tức thống kê đơn giản, không phải mạng nơ-ron.
 
+| Tên việc có con số | Hỏi nhầm khi không tốn tiền | Hỏi khi tốn tiền thật |
+| --- | --- | --- |
+| Bộ 1, trước khi sửa | 39/42 | 26/26 |
+| Bộ 1, sau khi sửa | 0/42 | 25/26 |
+| Bộ 2, sau khi sửa lần đầu (danh sách từ cấm) | 13/20 | 15/15 |
+| Bộ 2, sau khi đổi sang tìm dấu hiệu trả tiền | 3/20 | 14/15 |
+| **Bộ 3, chưa từng nhìn khi sửa** | **7/20** | **12/15** (13/15 sau khi sửa một ca rớt trên máy ảo) |
+
+Chỉ dòng cuối là khách quan: với tên việc mới có con số, app còn hỏi nhầm khoảng một phần ba ("Trình sếp phương án
+90tr"). Hỏi nhầm thì người dùng bấm "Không ghi"; bấm ba lần với cùng kiểu việc thì app thôi hỏi.
+
 **Thử trên máy ảo Android.** `integration_test/life_links_device_test.dart` có 200 ca, chạy với kho mã hóa, mạng nơ-ron
 và giao diện thật, ngày 25/12/2026. Lượt đầu (173 ca) đạt 139. 30 ca rớt vì một cảnh báo giao diện cũ, 4 ca còn lại do
 hai lỗi của phần mới. Sau khi thêm ca và sửa, đạt 200/200. Chưa chạy trên điện thoại thật.
+
+## 14. Câu phủ định, tiền chưa chi, câu kể
+
+Nguồn: `benchmark/negation_benchmark_test.dart`, đo ngày 26/12/2026. "Đúng" ở ba dòng đầu nghĩa là trợ lý **không** đề
+nghị hủy, ghi tiền hay thêm việc. Ba dòng sau là câu đối chứng, trợ lý phải làm đúng lệnh.
+
+| Loại câu | Bộ 1, trước khi sửa | Bộ 1, sau khi sửa | Bộ 2, viết sau khi sửa |
+| --- | --- | --- | --- |
+| Bảo giữ lại ("khoan hủy họp nhóm") | 9/20 | 20/20 | **14/20** |
+| Tiền chưa chi ("suýt mua áo 300k") | 9/20 | 19/20 | **13/20** |
+| Kể chuyện ("hôm nay mệt quá") | 2/20 | 16/20 | **10/20** |
+| Đối chứng: hủy việc | 8/8 | 8/8 | 8/8 |
+| Đối chứng: ghi tiền | 14/16 | 15/16 | 14/16 |
+| Đối chứng: thêm việc | 16/16 | 16/16 | 16/16 |
+
+Bộ 1 được nhìn trong lúc sửa nên cao hơn thực tế; nên trích cột bộ 2. Cả hai bộ do người phát triển viết. Khi hiểu sai,
+trợ lý vẫn chỉ đề nghị và chờ người dùng xác nhận, không tự hủy hay tự ghi.
+
+**Phần học thêm.** Luật bắt các mẫu quen; một mô hình tuyến tính 16 KB học từ câu kể và câu phủ định bắt thêm phần còn
+lại. Trên cụm từ chưa gặp nó nhận ra 52,5% các câu này và chặn nhầm 4,6% câu nhờ thật (khi đó app hiện nút "Thêm việc"
+để người dùng bấm). Mạng nơ-ron chính giữ nguyên từng byte nên số liệu ở mục 6 và mục 9 không đổi.
 
 ## Hạn chế cần nêu khi trình bày
 
@@ -294,6 +330,10 @@ flutter test benchmark/personal_benchmark_test.dart -r expanded
 
 ```powershell
 flutter test benchmark/task_money_benchmark_test.dart
+```
+
+```powershell
+flutter test benchmark/negation_benchmark_test.dart
 ```
 
 ```powershell

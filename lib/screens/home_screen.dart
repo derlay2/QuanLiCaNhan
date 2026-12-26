@@ -24,10 +24,12 @@ import '../services/vietnamese_tts.dart';
 import '../utils/expense_options.dart';
 import '../utils/vietnamese_text.dart';
 import '../widgets/deadline_import_sheet.dart';
+import '../widgets/fixed_costs_sheet.dart';
 import '../widgets/home/home_assistant_chat.dart';
 import '../services/focus_timer_controller.dart';
 import '../services/habit_repository.dart';
 import '../widgets/habit_tracker_card.dart';
+import '../widgets/hide_on_keyboard.dart';
 import '../widgets/home/home_widgets.dart';
 import '../widgets/home/week_calendar.dart';
 import '../widgets/record_expense_sheet.dart';
@@ -312,6 +314,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _tasks = tasks;
       _today = _computeToday();
     });
+    // Chờ vẽ xong, vì màn hình báo thức có thể vừa đóng.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_askWaitingMoney()),
+    );
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -349,6 +355,56 @@ class _HomeScreenState extends State<HomeScreen> {
       await _reloadTasks();
     }
   }
+
+  Future<void> _openFixedCosts() async {
+    await showFixedCostsSheet(context, _today.upcomingCosts);
+    _refreshToday();
+  }
+
+  bool _isAskingMoney = false;
+
+  /// Việc hoàn thành từ thông báo hoặc màn hình báo thức chưa được hỏi ghi tiền,
+  /// nên hỏi khi người dùng quay lại trang chính.
+  Future<void> _askWaitingMoney() async {
+    if (_isAskingMoney) {
+      return;
+    }
+    _isAskingMoney = true;
+    try {
+      for (final id in PersonalMemory.waitingForMoney()) {
+        // Đang mở màn hình khác thì để lần sau.
+        if (!mounted || ModalRoute.of(context)?.isCurrent == false) {
+          return;
+        }
+        final task = LocalDb.getTask(id);
+        final done = task?.completedAt;
+        if (task != null &&
+            task.isCompleted &&
+            done != null &&
+            DateTime.now().difference(done) < _askWithin) {
+          final expense = await _offerExpense(task);
+          if (expense != null && mounted) {
+            ScaffoldMessenger.of(context)
+              ..clearSnackBars()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Đã ghi ${expense.isIncome ? 'thu' : 'chi'} '
+                    '${formatMoney(expense.amount)} cho “${task.title}”',
+                  ),
+                ),
+              );
+          }
+        }
+        await PersonalMemory.doneAskingMoney(id);
+      }
+    } finally {
+      _isAskingMoney = false;
+    }
+  }
+
+  /// Xong lâu hơn thế này thì người dùng khó nhớ đã trả bao nhiêu.
+  static const _askWithin = Duration(days: 3);
 
   /// Việc vừa xong có tốn tiền thì hỏi ghi luôn. Trả về khoản đã ghi.
   Future<ExpenseModel?> _offerExpense(TaskModel task) async {
@@ -1173,6 +1229,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     onOpenFinance: () => widget.onOpenFinance?.call(),
                     onOpenHealth: _openHealth,
                     onOpenTask: _goToEditTask,
+                    onOpenFixedCosts: _openFixedCosts,
                   ),
                   const SizedBox(height: 14),
                   HomeAssistantChat(tasks: _tasks, onChanged: _reloadTasks),
@@ -1254,14 +1311,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ..._buildTaskPanel(context, visibleTasks),
           ],
         ),
-        floatingActionButton: FloatingActionButton.extended(
-          // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
-          heroTag: 'task_fab',
-          onPressed: _goToAddTask,
-          backgroundColor: AppTheme.accent(context),
-          foregroundColor: AppTheme.onAccent(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Thêm công việc'),
+        floatingActionButton: HideOnKeyboard(
+          child: FloatingActionButton.extended(
+            // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
+            heroTag: 'task_fab',
+            onPressed: _goToAddTask,
+            backgroundColor: AppTheme.accent(context),
+            foregroundColor: AppTheme.onAccent(context),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Thêm công việc'),
+          ),
         ),
       ),
     );

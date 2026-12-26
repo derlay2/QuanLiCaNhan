@@ -1,10 +1,11 @@
-// 200 ca thử trên máy Android cho liên kết việc - tiền - sức khỏe. Chạy:
+// 222 ca thử trên máy Android cho liên kết việc - tiền - sức khỏe. Chạy:
 //   flutter test integration_test/life_links_device_test.dart -d emulator-5554
 // Dùng kho mã hóa thật của Android, mạng nơ-ron thật và giao diện thật. Dữ liệu
 // nằm ở các tài khoản giả "thu_...", không gửi lên máy chủ. Nên chạy trên máy ảo
 // chỉ đọc (-read-only) để không để lại gì.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:quan_ly_ca_nhan/ai/habit_engine.dart';
@@ -23,9 +24,11 @@ import 'package:quan_ly_ca_nhan/database/local_db.dart';
 import 'package:quan_ly_ca_nhan/models/expense_model.dart';
 import 'package:quan_ly_ca_nhan/models/task_model.dart';
 import 'package:quan_ly_ca_nhan/screens/add_task_screen.dart';
+import 'package:quan_ly_ca_nhan/screens/alarm_screen.dart';
 import 'package:quan_ly_ca_nhan/screens/health_plan_screen.dart';
 import 'package:quan_ly_ca_nhan/screens/learned_screen.dart';
 import 'package:quan_ly_ca_nhan/screens/root_screen.dart';
+import 'package:quan_ly_ca_nhan/services/alarm_service.dart';
 import 'package:quan_ly_ca_nhan/services/notification_service.dart';
 import 'package:quan_ly_ca_nhan/services/settings_service.dart';
 import 'package:quan_ly_ca_nhan/utils/task_options.dart';
@@ -1026,6 +1029,142 @@ void main() {
       await _complete(tester);
       expect(find.byType(RecordExpenseSheet), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('I. Vòng phản biện 5', () {
+    final tasks = [_task('Họp nhóm', due: DateTime(2026, 12, 26, 15))];
+    ScheduleReply ask(String text) => ScheduleChat.reply(
+      text,
+      tasks,
+      now: _now,
+      history: const [],
+      data: LifeData(tasks: tasks, expenses: const [], now: _now),
+    );
+
+    for (final text in [
+      'khoan hủy họp nhóm',
+      'ai bảo hủy họp nhóm',
+      'họp nhóm vẫn giữ nguyên',
+      'đừng có mà hủy họp nhóm',
+      'chưa trả tiền điện 500k',
+      'suýt mua áo 300k',
+      'để dành 5tr mua xe',
+      'áo 300k đắt quá',
+      'hôm nay mệt quá',
+      'mình 25 tuổi',
+      'tối qua ngủ 5 tiếng',
+      'sáng nay dậy trễ',
+    ]) {
+      testWidgets('$text (không được tự làm gì)', (_) async {
+        expect(ask(text).action, isNull);
+      });
+    }
+    for (final text in ['vay Nam 2tr', 'bố cho 1tr']) {
+      testWidgets('$text (tiền vào)', (_) async {
+        expect(ask(text).action?.money?.isIncome, isTrue);
+      });
+    }
+    testWidgets('xoá họp nhóm (kiểu bỏ dấu cũ)', (_) async {
+      expect(ask('xoá họp nhóm').action, isNotNull);
+    });
+
+    for (final title in [
+      'Đi bộ 10000 bước',
+      'Báo cáo doanh thu 500 triệu',
+      'Đọc hợp đồng 1 tỷ',
+    ]) {
+      testWidgets('xong "$title" thì không hỏi', (tester) async {
+        await _open(tester, tasks: [title]);
+        await _complete(tester);
+        expect(find.byType(RecordExpenseSheet), findsNothing);
+        expect(LocalDb.getAllTasks().single.isCompleted, isTrue);
+      });
+    }
+
+    /// Bấm "Hoàn thành" trên thông báo khi app không ở trang chính.
+    Future<void> completeFromNotification(String user) async {
+      NotificationService.setUser(user);
+      await NotificationService.recordCompletion(
+        NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotificationAction,
+          actionId: completeTaskActionId,
+          payload: '$user|${LocalDb.getAllTasks().single.id}',
+        ),
+      );
+    }
+
+    testWidgets('xong từ nút trên thông báo thì mở app được hỏi', (
+      tester,
+    ) async {
+      await _open(tester, tasks: ['Đóng tiền điện 500k']);
+      await completeFromNotification('thu_${_run}_$_user');
+      expect(LocalDb.getAllTasks().single.isCompleted, isFalse);
+      await NotificationService.applyPendingCompletions();
+      await _settle(tester);
+      expect(LocalDb.getAllTasks().single.isCompleted, isTrue);
+      await _tap(tester, find.text('Ghi chi'));
+      expect(ExpenseDb.getAll().single.amount, 500000);
+    });
+    testWidgets('xong việc thường từ thông báo thì không hỏi', (tester) async {
+      await _open(tester, tasks: ['Họp phụ huynh']);
+      await completeFromNotification('thu_${_run}_$_user');
+      await NotificationService.applyPendingCompletions();
+      await _settle(tester);
+      expect(LocalDb.getAllTasks().single.isCompleted, isTrue);
+      expect(find.byType(RecordExpenseSheet), findsNothing);
+    });
+    testWidgets('xong từ màn hình báo thức đang kêu thì được hỏi', (
+      tester,
+    ) async {
+      await _open(tester, tasks: ['Đóng tiền điện 500k']);
+      final at = DateTime.now().add(const Duration(seconds: 2));
+      await AlarmService.init();
+      await AlarmService.schedule(
+        id: 987654,
+        at: at,
+        title: 'Đóng tiền điện 500k',
+        body: 'Đến hạn',
+        taskId: LocalDb.getAllTasks().single.id,
+        priority: TaskPriority.high,
+      );
+      final ringing = await AlarmService.ringing
+          .firstWhere((alarms) => alarms.isNotEmpty)
+          .timeout(const Duration(seconds: 15));
+      tester
+          .state<NavigatorState>(find.byType(Navigator).first)
+          .push(
+            MaterialPageRoute<void>(
+              builder: (_) => AlarmScreen(alarm: ringing.first),
+            ),
+          );
+      await _settle(tester);
+      await _tap(tester, find.text('Tắt và đánh dấu đã hoàn thành'));
+      await _settle(tester, 1500);
+      expect(LocalDb.getAllTasks().single.isCompleted, isTrue);
+      expect(find.byType(AlarmScreen), findsNothing);
+      await _tap(tester, find.text('Ghi chi'));
+      expect(ExpenseDb.getAll().single.amount, 500000);
+    });
+    testWidgets('báo đã thôi trả tiền trọ cũ thì không chừa nữa', (
+      tester,
+    ) async {
+      final now = DateTime.now();
+      await _open(
+        tester,
+        budget: 9000000,
+        expenses: [
+          for (var back = 1; back <= 3; back++)
+            _spend(DateTime(now.year, now.month - back, 5), 3000, 'Tien tro'),
+        ],
+      );
+      expect(find.textContaining('Đã chừa 3.000.000'), findsOneWidget);
+      await _tap(tester, find.text('Xem khoản đã chừa'));
+      await _tap(tester, find.text('Đã thôi trả'));
+      await tester.tapAt(const Offset(200, 60));
+      await _settle(tester);
+      expect(find.textContaining('Đã chừa'), findsNothing);
     });
   });
 }

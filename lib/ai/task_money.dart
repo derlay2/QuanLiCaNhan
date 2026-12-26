@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import '../models/expense_model.dart';
 import '../models/task_model.dart';
 import '../utils/expense_options.dart';
 import '../utils/vietnamese_text.dart';
 import 'category_learner.dart';
 import 'personal_memory.dart';
+import 'sentence_model.dart';
 
 /// Khoản thu chi app đề nghị ghi khi một việc vừa xong.
 class TaskExpense {
@@ -51,15 +54,71 @@ class TaskMoney {
   };
   static final _genericFolded = _generic.map(foldVietnamese).toSet();
 
-  /// Mới hỏi giá, chưa mua.
+  /// Nói về tiền nhưng làm xong thì không có đồng nào ra vào.
   static const _notSpending = [
-    'hỏi giá',
-    'xem giá',
-    'so sánh',
-    'khảo giá',
-    'lập ngân sách',
-    'báo giá',
+    'hỏi giá', 'xem giá', 'so sánh', 'khảo giá', 'báo giá', 'ngân sách', //
+    'doanh thu', 'doanh số', 'kế hoạch', 'dự toán', 'mục tiêu', 'tiết kiệm',
+    'để dành', 'thương lượng', 'đàm phán', 'phân tích', 'đăng bán', 'họp bàn',
+    'hủy đơn', 'huỷ đơn', 'hủy vé', 'hủy đặt', 'hủy gói',
   ];
+
+  /// Như trên, nhưng chỉ khi đứng đầu: "In báo cáo 50k" vẫn tốn tiền.
+  static const _notSpendingFirst = [
+    'báo cáo',
+    'viết',
+    'tìm',
+    'soạn',
+    'duyệt',
+    'nhắc',
+    'kiểm tra',
+    'kiểm kho', //
+    'khảo sát', 'khiếu nại', 'gọi khách', 'gọi điện', 'gọi cho', 'tính lãi',
+    'tính toán', 'xem nhà', 'xem xe', 'xem phòng', 'xem trọ', 'xem đất',
+    'nộp báo cáo', 'làm slide',
+  ];
+
+  static const _paidVerbs = [
+    ..._paying, 'cọc', 'thuê', 'biếu', 'mừng', 'tặng', 'nạp', 'quyên góp', //
+    'ủng hộ', 'nhận lương', 'nhận tiền', 'nhận thưởng',
+  ];
+
+  /// Mức chắc chắn để tin mạng nơ-ron. Đo ở `task_money_benchmark_test.dart`.
+  static const _sureSpending = 0.6;
+  static const _sureWork = 0.8;
+
+  /// Tên việc có số tiền nhưng chưa chắc xong việc là tốn tiền ("Đọc hợp đồng 1
+  /// tỷ"). Danh sách từ cấm không bao giờ đủ, nên phải thấy dấu hiệu trả tiền.
+  static bool _looksPaid(ParsedExpense money, String title) {
+    final words = VietnameseWords(title);
+    if (money.isReceived || words.containsAny(_paidVerbs)) {
+      return true;
+    }
+    final model = SentenceModel.instance;
+    if (model == null) {
+      return money.categoryId != null;
+    }
+    final note = money.note;
+    final work = model.probabilities(note, 'task');
+    if (work[model.labels['task']!.indexOf('work')] >= _sureWork) {
+      return false;
+    }
+    // "Cà phê với khách", "uống trà sữa": thứ phải mua đứng ngay đầu.
+    final startsWithSpending = categoriesFor(isIncome: money.isIncome).any(
+      (category) => category.keywords.any(
+        (keyword) => const {0, 1}.contains(words.indexOf(keyword)),
+      ),
+    );
+    return startsWithSpending ||
+        model.probabilities(note, 'expense').reduce(math.max) >= _sureSpending;
+  }
+
+  static bool _isNotSpending(String title) {
+    final words = VietnameseWords(title);
+    return words.containsAny(_notSpending) ||
+        _notSpendingFirst.any((phrase) => words.indexOf(phrase) == 0) ||
+        // So đúng dấu, vì "Huy" là tên người.
+        const {'hủy', 'huỷ'}.contains(words.words.firstOrNull);
+  }
 
   /// "Học tiếng Anh" không phải lúc đóng "Học phí tiếng Anh": khoản phí chỉ khớp
   /// với việc có nói tới trả tiền.
@@ -111,8 +170,7 @@ class TaskMoney {
   }) {
     final current = now ?? DateTime.now();
     final title = task.title.trim();
-    if (skips(title) >= maxSkips ||
-        VietnameseWords(title).containsAny(_notSpending)) {
+    if (skips(title) >= maxSkips || _isNotSpending(title)) {
       return null;
     }
     final wanted = topic(title);
@@ -126,11 +184,16 @@ class TaskMoney {
     ]..sort((a, b) => b.date.compareTo(a.date));
 
     final parsed = ExpenseTextParser.parse(title, now: current);
-    final stated = ExpenseTextParser.mentionsMoney(title)
+    // "Trồng 2000" hay "Phòng 2000" không phải tiền. Số không có đơn vị chỉ được
+    // coi là tiền khi tên việc nói tới trả tiền: "Đóng tiền internet 199.000".
+    final stated =
+        ExpenseTextParser.hasMoneyUnit(title) ||
+            (isPaying && ExpenseTextParser.mentionsMoney(title))
         ? parsed.amount
         : null;
     if (stated != null && stated > 0) {
       if (parsed.isTransfer ||
+          !_looksPaid(parsed, title) ||
           alike.any(
             (e) => e.amount == stated && _daysBetween(e.date, current) <= 1,
           )) {

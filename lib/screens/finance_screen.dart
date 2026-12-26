@@ -9,6 +9,7 @@ import '../models/expense_model.dart';
 import '../services/settings_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/expense_options.dart';
+import '../widgets/hide_on_keyboard.dart';
 import '../widgets/hold_to_talk_button.dart';
 import '../widgets/suggestion_panel.dart';
 import 'add_expense_screen.dart';
@@ -268,14 +269,16 @@ class _FinanceScreenState extends State<FinanceScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
-        heroTag: 'finance_fab',
-        onPressed: () => _openEditor(),
-        backgroundColor: AppTheme.accent(context),
-        foregroundColor: AppTheme.onAccent(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Thêm khoản'),
+      floatingActionButton: HideOnKeyboard(
+        child: FloatingActionButton.extended(
+          // Hai tab nằm chung một IndexedStack nên mỗi nút cần hero tag riêng.
+          heroTag: 'finance_fab',
+          onPressed: () => _openEditor(),
+          backgroundColor: AppTheme.accent(context),
+          foregroundColor: AppTheme.onAccent(context),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Thêm khoản'),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),

@@ -15,6 +15,7 @@ class TodayCard extends StatelessWidget {
     required this.onOpenFinance,
     required this.onOpenHealth,
     required this.onOpenTask,
+    this.onOpenFixedCosts,
     super.key,
   });
 
@@ -23,6 +24,7 @@ class TodayCard extends StatelessWidget {
   final VoidCallback onOpenFinance;
   final VoidCallback onOpenHealth;
   final ValueChanged<TaskModel> onOpenTask;
+  final VoidCallback? onOpenFixedCosts;
 
   static const _warning = Color(0xFFC64B3C);
   static const _good = Color(0xFF25855A);
@@ -49,6 +51,19 @@ class TodayCard extends StatelessWidget {
         children: [
           _tasks(context),
           _finance(context),
+          if (overview.canSpend != null &&
+              overview.reserved > 0 &&
+              onOpenFixedCosts != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 60),
+                child: TextButton(
+                  onPressed: onOpenFixedCosts,
+                  child: const Text('Xem khoản đã chừa'),
+                ),
+              ),
+            ),
           _health(context),
           if (overview.risky case (final task, final risk))
             _row(

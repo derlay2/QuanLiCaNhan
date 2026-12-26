@@ -173,3 +173,39 @@ OTHER = _items("""
     tắt đèn đi, bạn có thông minh không, bạn có người yêu chưa, asdfgh, test, thử xem, alo alo, haha, ừ, không, đúng rồi,
     hôm nay ngày mấy, bây giờ là mấy giờ, đường nào đi gần nhất, làm sao để giàu, có nên mua cổ phiếu không, ngủ ngon nhé
 """)
+
+# Câu nhắc tới việc hay tiền nhưng KHÔNG nhờ làm gì. Cả ba nhóm chỉ dạy phần "nhờ hay kể".
+# benchmark/negation_benchmark_test.dart là bộ kiểm tra: không chép câu ở đó vào đây.
+KEEP = _items("""
+    đừng hủy {t}, đừng xóa {t} nhé, đừng bỏ {t}, đừng dời {t}, đừng có hủy {t}, đừng vội xóa {t}, khoan xóa {t} đã, khoan bỏ {t},
+    khoan hãy dời {t}, chưa hủy {t} đâu, chưa cần dời {t}, không cần hủy {t}, không phải xóa {t}, không được bỏ {t},
+    ai bảo xóa {t}, ai nói hủy {t}, ai cho dời {t}, ai kêu bỏ {t}, sao lại xóa {t}, sao phải dời {t}, cấm xóa {t}, cấm bỏ {t},
+    {t} vẫn giữ nhé, {t} vẫn như cũ, {t} không đổi gì, {t} vẫn đúng giờ, giữ {t} lại, giữ nguyên lịch {t}, giữ nguyên {t} {w},
+    vẫn giữ {t} {w}, cứ để {t} như vậy, để yên {t} đấy, {t} đâu có hủy, mình có bỏ {t} đâu, {t} chưa hủy, không dời {t} nữa,
+    thôi khỏi hủy {t}, thôi không xóa {t} nữa, chớ hủy {t}, chớ dời {t}, {t} không bị hủy, {t} không dời
+""")
+UNPAID = _items("""
+    chưa trả {e} {a}, chưa mua {e} {a}, chưa đóng {e} {a}, {e} {a} chưa trả, {e} {a} chưa đóng, chưa thanh toán {e} {a},
+    không mua {e} {a}, không trả {e} {a} nữa, thôi không mua {e} {a} nữa, khỏi mua {e} {a}, đừng mua {e} {a}, suýt trả {e} {a},
+    suýt nữa mua {e} {a}, xém mua {e} {a}, quên trả {e} {a}, quên mua {e} {a}, để dành {a} mua {e}, để dành {a}, đang gom {a} mua {e},
+    tiết kiệm {a} cho {e}, định mua {e} {a}, tính mua {e} {a}, muốn mua {e} {a}, sẽ mua {e} {a}, {e} {a} mắc quá, {e} {a} rẻ ghê,
+    {e} {a} đắt thế, {e} những {a}, còn nợ {a} tiền {e}, còn thiếu {a} tiền {e}, giá {e} là {a}, {e} đang giảm còn {a}, ước có {a}
+""")
+STORY = _items("""
+    {d} {s}, {d} {s}, {d} {s}, {d} mình {s}, {d} tôi {s}, {s}, mình {s}, {s} {d}
+""")
+DAY = _items("""
+    hôm nay, sáng nay, trưa nay, chiều nay, tối nay, hôm qua, tối qua, đêm qua, sáng hôm qua, dạo này, tuần này, tuần trước,
+    tháng trước, cuối tuần rồi, mấy hôm nay, nãy giờ
+""")
+STATE = _items("""
+    mệt rã rời, mệt phờ, mệt lử, buồn quá, buồn ghê, vui quá, vui lắm, chán ghê, đói meo, đói quá, khát nước, đau lưng, đau bụng,
+    nhức đầu, hơi sốt, bị cảm, ốm cả ngày, mỏi chân, căng thẳng quá, stress ghê, lười quá, buồn ngủ quá, khó ngủ, ngủ có 4 tiếng,
+    ngủ 8 tiếng, ngủ ngon lắm, thức tới 2h sáng, dậy muộn, dậy lúc 9h, ngủ quên, trời lạnh ghê, trời nóng quá, trời âm u, nắng gắt,
+    đường đông quá, tắc đường, lỡ xe, trễ làm, bị sếp mắng, sếp vui ghê, thầy khó quá, đề khó lắm, thi được 8 điểm, được điểm cao,
+    cãi nhau với bạn, gặp lại bạn cũ vui lắm, ăn ngon lắm, ăn nhiều quá, no căng bụng, chưa ăn gì, làm mãi không xong, làm được ít việc,
+    xong nhiều việc, đi chơi vui lắm, đi bộ mỏi chân, chạy được 5 cây, đội mình thắng, đội mình thua, phim hay ghê, phim dở quá,
+    mất điện, mất mạng, điện thoại hỏng, mèo ốm, nhà có khách, nhà đông người, 22 tuổi, 30 tuổi, sinh năm 2003, học năm ba,
+    làm kế toán, là sinh viên, quê ở Huế, sống một mình, có hai em gái, nuôi một con chó, thích đọc sách, ghét dậy sớm,
+    là thứ hai rồi, là chủ nhật, cuối tuần rồi, nhanh quá, rảnh ghê, bận quá, chẳng làm được gì
+""")

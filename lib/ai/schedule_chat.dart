@@ -174,6 +174,21 @@ class ScheduleChat {
       return ScheduleReply(text: fact);
     }
 
+    // "Chưa trả tiền điện 500k", "suýt mua áo 300k": tiền còn nguyên. Có ngày
+    // sắp tới thì là việc cần làm, luật sau xử lý.
+    if (!_looksLikeQuestion(folded) &&
+        !_reminderIntent.hasMatch(foldVietnamese(question)) &&
+        ExpenseTextParser.mentionsMoney(question) &&
+        ExpenseTextParser.isNotPaidYet(question) &&
+        _namedIn(question, tasks).isEmpty &&
+        !_isUpcoming(question, current)) {
+      return const ScheduleReply(
+        text:
+            'Khoản này chưa chi nên mình chưa ghi. Khi tiền đã trả thật, bạn '
+            'nhắn lại nhé, ví dụ "trả tiền điện 500k".',
+      );
+    }
+
     // "Chị Lan chuyển cho mình 300k", "chuyển khoản cho mẹ 1tr": ai đưa tiền cho
     // ai đã rõ, không cần đoán.
     if (!_looksLikeQuestion(folded)) {
@@ -262,7 +277,11 @@ class ScheduleChat {
         );
       }
       if (parsed.dueDate != null && parsed.title.trim().isNotEmpty) {
-        return _addReply(parsed);
+        return _isStory(question, parsed.title)
+            ? _storyReply
+            : intent == 'other' || SentenceModel.isTelling(question)
+            ? _maybeStoryReply
+            : _addReply(parsed);
       }
     }
 
@@ -281,7 +300,11 @@ class ScheduleChat {
         !_alreadyDone.hasMatch(folded)) {
       final parsed = VoiceTaskParser.parse(question, now: current);
       if (parsed.title.trim().isNotEmpty) {
-        return _addReply(parsed);
+        return _isStory(question, parsed.title)
+            ? _storyReply
+            : SentenceModel.isTelling(question)
+            ? _maybeStoryReply
+            : _addReply(parsed);
       }
     }
     // "Cô Ba 45k": mạng nơ-ron không biết Cô Ba là ai, nhưng người dùng đã ghi
@@ -302,12 +325,21 @@ class ScheduleChat {
     'hủy', 'huỷ', 'dời', 'hoãn', 'lùi', 'đổi', 'chuyển', 'xóa', 'xoá', 'bỏ', //
   ];
   static const _negations = [
-    'đừng', 'không', 'ko', 'khỏi', 'chớ', 'chưa', 'chẳng', //
+    'đừng', 'không', 'ko', 'khỏi', 'chớ', 'chưa', 'chẳng', 'chả', 'khoan', //
+    'cấm', 'đâu', 'sao',
   ];
 
   /// Từ đệm giữa phủ định và động từ: "không cần phải hủy".
   static const _negationFillers = [
-    'có', 'bị', 'cần', 'phải', 'muốn', 'nên', 'được', 'thể', 'định', //
+    'có', 'bị', 'cần', 'phải', 'muốn', 'nên', 'được', 'thể', 'định', 'hãy', //
+    'mà', 'vội', 'là', 'ai', 'lại', 'tự', 'nhiên',
+  ];
+
+  /// "Ai bảo hủy ...", "ai nói là bỏ ...".
+  static const _saying = ['bảo', 'nói', 'kêu', 'biểu', 'đòi', 'cho', 'dặn'];
+  static const _keeping = [
+    'giữ nguyên', 'giữ lại', 'giữ lịch', 'vẫn giữ', 'như cũ', 'vẫn diễn ra', //
+    'vẫn họp', 'vẫn như',
   ];
 
   /// "bỏ quên", "chuyển khoản" không phải đổi lịch.
@@ -334,16 +366,24 @@ class ScheduleChat {
       while (isOneOf(before, _negationFillers)) {
         before--;
       }
-      if (isOneOf(before, _negations)) {
+      final who = isOneOf(before, _saying) ? before - 1 : -1;
+      if (isOneOf(before, _negations) ||
+          isOneOf(who, const ['ai']) ||
+          isOneOf(i + 1, const ['gì', 'đâu'])) {
         refused.add(words[i]);
       } else {
         wanted = true;
       }
     }
-    if (refused.isEmpty) {
+    // "Họp nhóm vẫn giữ nguyên" không có động từ hủy hay dời nào.
+    final keeps = !wanted && VietnameseWords(question).containsAny(_keeping);
+    if (refused.isEmpty && !keeps) {
       return null;
     }
     final matches = _namedIn(question, tasks);
+    if (refused.isEmpty && matches.length != 1) {
+      return null;
+    }
     if (matches.length != 1) {
       // "Đừng bỏ thuốc" không nói về việc nào trong danh sách.
       return wanted || refused.every((verb) => foldVietnamese(verb) == 'bo')
@@ -395,6 +435,52 @@ class ScheduleChat {
     }
     return null;
   }
+
+  static const _feelings = {
+    'mệt', 'met', 'buồn', 'vui', 'chán', 'đói', 'khát', 'đau', 'ốm', 'sốt', //
+    'nản', 'lười', 'stress', 'oải', 'khỏe', 'sướng', 'tức', 'bực', 'no',
+  };
+  static const _feelingExtra = {
+    'quá', 'qua', 'lắm', 'ghê', 'ghe', 'hơi', 'rất', 'rã', 'rời', 'mỏi', //
+    'đầu', 'bụng', 'lưng', 'họng', 'mình', 'tôi', 'em', 'người', 'thấy',
+    'đang', 'bị', 'cả', 'thật', 'vãi', 'ngủ', 'muốn', 'xỉu', 'nay', 'ngày',
+  };
+  static final _age = RegExp(r'(?:^| )\d{1,3} tuoi$');
+  static final _pastTime = RegExp(
+    r'(?:^| )(?:toi qua|dem qua|hom qua|hom kia|hoi nay|vua nay|luc nay|'
+    r'(?:tuan|thang) truoc|nam ngoai|nam truoc)(?= |$)',
+  );
+  static final _futureTime = RegExp(
+    r'(?:^| )(?:mai|mot|ngay kia|(?:tuan|thang|nam) (?:sau|toi)|sap toi|nua|'
+    r'(?:sang|trua|chieu|toi|hom) nay)(?= |$)',
+  );
+
+  /// "Hôm nay mệt quá", "mình 25 tuổi", "tối qua ngủ 5 tiếng": kể chuyện chứ
+  /// không nhờ nhắc. Chỉ dùng để chặn việc đề nghị thêm.
+  static bool _isStory(String question, String title) {
+    final folded = foldVietnamese(question);
+    if (_age.hasMatch(folded) ||
+        (_pastTime.hasMatch(folded) && !_futureTime.hasMatch(folded))) {
+      return true;
+    }
+    final words = VietnameseWords(title).words;
+    return words.any(_feelings.contains) &&
+        words.every((w) => _feelings.contains(w) || _feelingExtra.contains(w));
+  }
+
+  static const _storyReply = ScheduleReply(
+    text:
+        'Mình hiểu đây là câu kể nên không thêm việc. Cần nhắc gì, bạn thử '
+        '"nhắc uống nước 15h".',
+  );
+
+  /// Chỉ có mô hình nghĩ là câu kể, nên để người dùng quyết định.
+  static const _maybeStoryReply = ScheduleReply(
+    text:
+        'Mình nghĩ đây là câu kể nên chưa thêm việc. Nếu bạn muốn thêm thì bấm '
+        'nút dưới.',
+    choices: ['add_task'],
+  );
 
   static final _donePart = RegExp(
     r'^(.+?)\s(?:xong rồi|xong|xong roi)(?:\s+(?:thì|thi))?\s+'
@@ -491,7 +577,13 @@ class ScheduleChat {
                   '"cà phê 35k".',
             );
       case 'move_task' || 'cancel_task':
-        return _change(question, tasks, now, isMove: intent == 'move_task') ??
+        return _change(
+              question,
+              tasks,
+              now,
+              isMove: intent == 'move_task',
+              told: true,
+            ) ??
             const ScheduleReply(
               text:
                   'Mình chưa thấy tên việc nào trong câu này. Bạn gõ đủ tên '
@@ -558,10 +650,7 @@ class ScheduleChat {
         foldVietnamese(question).contains('ngan sach')) {
       return null;
     }
-    final due = VoiceTaskParser.parse(question, now: now).dueDate;
-    if (!told &&
-        due != null &&
-        due.isAfter(DateTime(now.year, now.month, now.day, 23, 59))) {
+    if (!told && _isUpcoming(question, now)) {
       return null;
     }
     if (!told && _isPlanOrPriceQuestion(question)) {
@@ -612,6 +701,14 @@ class ScheduleChat {
     );
   }
 
+  /// Câu nói về ngày mai trở đi.
+  static bool _isUpcoming(String question, DateTime now) =>
+      VoiceTaskParser.parse(
+        question,
+        now: now,
+      ).dueDate?.isAfter(DateTime(now.year, now.month, now.day, 23, 59)) ??
+      false;
+
   /// Đề nghị ghi một khoản đã đủ chi tiết, cũng dùng khi người dùng đổi nhóm.
   static ScheduleReply moneyReply(ParsedExpense money, {DateTime? now}) {
     final date = money.date;
@@ -654,12 +751,22 @@ class ScheduleChat {
     List<TaskModel> tasks,
     DateTime now, {
     required bool isMove,
+    bool told = false,
   }) {
     final matches = _namedIn(question, tasks);
     if (matches.length != 1) {
       return null;
     }
     final task = matches.single;
+    // Có sẵn từ "hủy", "dời" không bị phủ định thì ý đã rõ, khỏi hỏi lại.
+    if (!told &&
+        !VietnameseWords(question).containsAny(_changeVerbs) &&
+        SentenceModel.isTelling(question)) {
+      return ScheduleReply(
+        text: 'Bạn muốn làm gì với "${task.title}"?',
+        choices: const ['move_task', 'cancel_task'],
+      );
+    }
     if (!isMove) {
       return ScheduleReply(
         text: 'Hủy "${task.title}"?',

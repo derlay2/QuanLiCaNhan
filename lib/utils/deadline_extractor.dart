@@ -81,6 +81,27 @@ class DeadlineExtractor {
   static String _key(String title, DateTime dueDate) =>
       '${title.trim().toLowerCase()}|${dueDate.toIso8601String()}';
 
+  /// Ngày sang năm mới xa hơn mức này thì coi là tin nhắn cũ.
+  static const _newYearWindow = Duration(days: 90);
+
+  /// Cuối tháng 12, "ngày 5/1" không ghi năm là ngày sắp tới của năm sau, còn
+  /// "ngày 20/11" là hạn đã qua. Chỉ nhận khi cùng ngày tháng đó ở năm sau và
+  /// còn gần; "ngày 25" không ghi tháng thì giữ nguyên.
+  static DateTime? _acrossNewYear(String source, DateTime? due, DateTime now) {
+    if (due == null || !due.isBefore(now)) {
+      return due;
+    }
+    final next = VoiceTaskParser.parse(source, now: now).dueDate;
+    final sameDayNextYear =
+        next != null &&
+        next.year == due.year + 1 &&
+        next.month == due.month &&
+        next.day == due.day;
+    return sameDayNextYear && next.difference(now) <= _newYearWindow
+        ? next
+        : due;
+  }
+
   static List<DetectedDeadline> _collect(
     Iterable<_Entry> entries,
     DateTime currentTime,
@@ -104,7 +125,7 @@ class DeadlineExtractor {
           now: currentTime,
           rollPastDateToNextYear: false,
         );
-        final dueDate = parsed.dueDate;
+        final dueDate = _acrossNewYear(source, parsed.dueDate, currentTime);
         // Dòng bảng chỉ có một câu: lấy tên từ ô tiêu đề, không lấy cả dòng.
         final hint = entry.titleCell;
         final title = (segments.length == 1 && hint.isNotEmpty)

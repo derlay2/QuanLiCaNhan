@@ -84,3 +84,30 @@ def generate(vocab, count, rng, with_noise=True):
         text = text.format(e=e, t=t, w=w, a=a)
         rows.append((noise(text, rng) if with_noise else text, y, ex, tk))
     return rows
+
+
+TELL = ("KEEP", "UNPAID", "STATE")
+REQUESTS = ("add_task", "move_task", "cancel_task", "expense", "income")
+
+
+def split_tell(rng, held_out=0.2):
+    """Như split_vocab, cho các câu kể và câu bảo đừng làm."""
+    parts = ({}, {})
+    for name in TELL:
+        items = rng.sample(getattr(tv, name), len(getattr(tv, name)))
+        k = int(len(items) * held_out)
+        parts[0][name], parts[1][name] = items[k:], items[:k]
+    return parts
+
+
+def generate_tell(vocab, tell, count, rng, share=0.15):
+    """[(câu, 1 nếu chỉ kể hoặc bảo đừng làm, 0 nếu nhờ làm)]"""
+    rows = [(text, 0) for text, y, *_ in generate(vocab, count, rng)
+            if y >= 0 and INTENTS[y] in REQUESTS]
+    for _ in range(int(len(rows) * share / (1 - share))):
+        kind = rng.choice(TELL)
+        text = rng.choice(tv.STORY if kind == "STATE" else tell[kind]).format(
+            e=rng.choice(vocab["expense"][rng.choice(EXPENSE)]), t=rng.choice(vocab["task"][rng.choice(TASK)]),
+            w=rng.choice(tv.WHEN), a=rng.choice(tv.AMOUNT), d=rng.choice(tv.DAY), s=rng.choice(tell["STATE"]))
+        rows.append((noise(text, rng), 1))
+    return rows

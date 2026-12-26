@@ -116,6 +116,7 @@ class PersonalMemory {
   static String routineTopic(String title) =>
       'routine:${foldVietnamese(title)}';
   static const lateTopic = 'late';
+  static String fixedCostTopic(String key) => 'fixed:$key';
 
   /// Không học [topic] từ dữ liệu có trước lúc này nữa. Dữ liệu gốc còn nguyên,
   /// và app học lại từ những gì ghi sau đó.
@@ -127,8 +128,30 @@ class PersonalMemory {
     changes.value++;
   }
 
+  /// Bỏ lệnh quên: dữ liệu cũ của [topic] được dùng lại.
+  static Future<void> remember(String topic) async {
+    await _scoped.box?.delete('forget:$topic');
+    changes.value++;
+  }
+
   static DateTime? forgottenAt(String topic) {
     final at = _scoped.box?.get('forget:$topic') as int?;
     return at == null ? null : DateTime.fromMillisecondsSinceEpoch(at);
   }
+
+  // --- Việc xong ngoài trang chính, chờ hỏi ghi tiền ------------------------
+
+  static const _waitingKey = 'waiting_for_money';
+
+  /// Mã các việc hoàn thành từ thông báo hoặc màn hình báo thức, cũ nhất trước.
+  static List<String> waitingForMoney() =>
+      (_scoped.box?.get(_waitingKey) as List?)?.cast<String>() ?? const [];
+
+  static Future<void> askMoneyLater(String taskId) async =>
+      _scoped.box?.put(_waitingKey, {...waitingForMoney(), taskId}.toList());
+
+  static Future<void> doneAskingMoney(String taskId) async => _scoped.box?.put(
+    _waitingKey,
+    waitingForMoney().where((id) => id != taskId).toList(),
+  );
 }

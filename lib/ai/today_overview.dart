@@ -14,7 +14,7 @@ class TodayOverview {
     required this.spentToday,
     required this.hasBudget,
     required this.canSpend,
-    required this.reserved,
+    required this.upcomingCosts,
     required this.workout,
     required this.plannedActivity,
     required this.hasHealthProfile,
@@ -32,8 +32,10 @@ class TodayOverview {
   /// định chưa trả. Âm là đã chi quá mức đó. `null` khi chưa đặt ngân sách.
   final int? canSpend;
 
-  /// Tiền chừa cho khoản cố định tháng này chưa trả.
-  final int reserved;
+  /// Khoản cố định tháng này chưa trả, app chừa tiền cho các khoản này.
+  final List<FixedCost> upcomingCosts;
+
+  int get reserved => upcomingCosts.fold(0, (sum, cost) => sum + cost.amount);
 
   /// Buổi tập đã xếp cho hôm nay.
   final TaskModel? workout;
@@ -95,7 +97,7 @@ class TodayOverview {
       canSpend: data.monthlyBudget <= 0
           ? null
           : forecast.leftToday(data.monthlyBudget),
-      reserved: forecast.upcomingFixed,
+      upcomingCosts: forecast.upcoming,
       workout: open.firstOrNull ?? workouts.lastOrNull,
       plannedActivity: planned == null || planned.isRest
           ? null
