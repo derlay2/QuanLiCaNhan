@@ -7,11 +7,13 @@ import 'package:image_picker/image_picker.dart';
 
 import '../database/local_db.dart';
 import '../services/image_text_service.dart';
+import '../services/undo.dart';
 import '../utils/calendar_image_parser.dart';
 import '../utils/deadline_extractor.dart';
 import '../utils/ics_codec.dart';
 import '../utils/xlsx_reader.dart';
 import '../utils/app_log.dart';
+import 'undo_bar.dart';
 
 /// Mở bottom sheet để thêm công việc từ nhiều nguồn: văn bản dán vào, file
 /// Excel (.xlsx), lịch (.ics), ảnh chụp (OCR), hoặc danh sách có sẵn như thông
@@ -287,19 +289,28 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
       for (var i = 0; i < _found.length; i++)
         if (_selected.contains(i)) _itemAt(i),
     ];
+    final ids = <String>[];
     for (final item in chosen) {
-      await LocalDb.createTask(
+      final task = await LocalDb.createTask(
         title: item.title,
         dueDate: item.dueDate,
         historyDescription: 'Nhập từ ${_sourceLabel ?? 'văn bản'}',
       );
+      ids.add(task.id);
     }
-    await widget.onChanged();
+    // Bảng này đã đóng khi người dùng hoàn tác, nên giữ sẵn hàm tải lại.
+    final onChanged = widget.onChanged;
+    await onChanged();
     if (!mounted) {
       return;
     }
+    final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
-    _showMessage('Đã thêm ${chosen.length} công việc');
+    showUndo(
+      messenger,
+      'Đã thêm ${ids.length} công việc',
+      Undo.createdTasks(ids).and(onChanged),
+    );
   }
 
   void _showMessage(String message) {

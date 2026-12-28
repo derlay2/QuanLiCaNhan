@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 
@@ -16,6 +17,7 @@ import '../widgets/hold_to_talk_button.dart';
 import '../widgets/task_breakdown_sheet.dart';
 import '../widgets/task_history_card.dart';
 import '../utils/app_log.dart';
+import '../widgets/undo_bar.dart';
 
 class AddTaskScreen extends StatefulWidget {
   const AddTaskScreen({this.task, super.key});
@@ -219,6 +221,25 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     setState(() {
       _subtasks.add(SubTask(title: title));
       _subtaskController.clear();
+      _removedSubtask = null;
+    });
+  }
+
+  /// Việc con vừa xóa và chỗ cũ của nó, để lấy lại khi bấm nhầm.
+  ({SubTask task, int index})? _removedSubtask;
+
+  void _removeSubtask(int index) => setState(
+    () => _removedSubtask = (task: _subtasks.removeAt(index), index: index),
+  );
+
+  void _undoRemoveSubtask() {
+    final removed = _removedSubtask;
+    if (removed == null) {
+      return;
+    }
+    setState(() {
+      _subtasks.insert(min(removed.index, _subtasks.length), removed.task);
+      _removedSubtask = null;
     });
   }
 
@@ -943,11 +964,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-          ),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
           child: Column(
             children: [
               for (var i = 0; i < _subtasks.length; i++)
@@ -966,10 +985,18 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   secondary: IconButton(
                     tooltip: 'Xóa việc con',
                     icon: const Icon(Icons.close_rounded, size: 18),
-                    onPressed: () => setState(() => _subtasks.removeAt(i)),
+                    onPressed: () => _removeSubtask(i),
                   ),
                   onChanged: (value) =>
                       setState(() => _subtasks[i].isDone = value ?? false),
+                ),
+              if (_removedSubtask case final removed?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+                  child: UndoRow(
+                    message: 'Đã xóa “${removed.task.title}”',
+                    onUndo: _undoRemoveSubtask,
+                  ),
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),

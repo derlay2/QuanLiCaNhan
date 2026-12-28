@@ -5,13 +5,13 @@ import '../ai/workout_scheduler.dart';
 import '../database/local_db.dart';
 
 /// Xem trước các buổi tập trong 7 ngày tới, chọn buổi nào thêm vào công việc.
-/// Trả về số công việc đã tạo, hoặc `null` nếu người dùng đóng sheet.
-Future<int?> showWorkoutScheduleSheet(
+/// Trả về mã các công việc đã tạo, hoặc `null` nếu người dùng đóng sheet.
+Future<List<String>?> showWorkoutScheduleSheet(
   BuildContext context, {
   required HealthPlan plan,
   required int sessionMinutes,
 }) {
-  return showModalBottomSheet<int>(
+  return showModalBottomSheet<List<String>>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -85,17 +85,19 @@ class _WorkoutScheduleSheetState extends State<_WorkoutScheduleSheet> {
       for (var i = 0; i < _sessions.length; i++)
         if (_selected.contains(i)) _sessions[i],
     ];
+    final ids = <String>[];
     for (final session in chosen) {
-      await LocalDb.createTask(
+      final task = await LocalDb.createTask(
         title: session.title,
         dueDate: session.start,
         categoryId: 'health',
         historyDescription: 'Tạo từ kế hoạch sức khỏe',
       );
+      ids.add(task.id);
     }
     LocalDb.notifyExternalChange();
     if (mounted) {
-      Navigator.of(context).pop(chosen.length);
+      Navigator.of(context).pop(ids);
     }
   }
 

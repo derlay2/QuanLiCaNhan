@@ -4,6 +4,7 @@ import '../../ai/personal_memory.dart';
 import '../../ai/schedule_chat.dart';
 import '../../models/task_model.dart';
 import '../../services/schedule_action_runner.dart';
+import '../../services/undo.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/expense_options.dart';
 import '../hold_to_talk_button.dart';
@@ -31,6 +32,7 @@ class _ChatLine {
     this.action,
     this.question,
     this.choices = const [],
+    this.undo,
   });
 
   final String text;
@@ -42,6 +44,9 @@ class _ChatLine {
 
   /// Các lựa chọn để người dùng chỉ ý đúng.
   final List<(String, VoidCallback)> choices;
+
+  /// Cách trả lại việc vừa làm, hiện tới khi có câu tiếp theo.
+  final Undo? undo;
   bool resolved = false;
 }
 
@@ -96,11 +101,23 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     });
 
     final String done;
+    Undo? undo;
     try {
-      done = await ScheduleActionRunner.run(action);
+      (message: done, :undo) = await ScheduleActionRunner.run(action);
       await widget.onChanged();
       final question = line.question;
       if (question != null && !ScheduleChat.isCommand(question)) {
+        final before = PersonalMemory.lessonOf(
+          PersonalMemory.intentHead,
+          question,
+        );
+        undo = undo?.and(
+          () => PersonalMemory.putBack(
+            PersonalMemory.intentHead,
+            question,
+            before,
+          ),
+        );
         await PersonalMemory.learn(
           PersonalMemory.intentHead,
           question,
@@ -116,8 +133,28 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
     if (!mounted) {
       return;
     }
-    setState(() => _lines.add(_ChatLine(text: done)));
+    setState(() => _lines.add(_ChatLine(text: done, undo: undo)));
     _scrollToEnd();
+  }
+
+  Future<void> _undo(Undo undo) async {
+    if (_working) {
+      return;
+    }
+    setState(() => _working = true);
+    var undone = false;
+    try {
+      undone = await undo.run();
+      await widget.onChanged();
+    } finally {
+      if (mounted) {
+        setState(() => _working = false);
+      }
+    }
+    if (mounted && undone) {
+      setState(() => _lines.add(_ChatLine(text: 'Đã hoàn tác.')));
+      _scrollToEnd();
+    }
   }
 
   static const _intents = {
@@ -370,6 +407,16 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
                 ),
                 onPressed: () => _askMeaning(line),
                 child: const Text('Không đúng ý?'),
+              ),
+            if (line.undo case final undo? when isLast)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _working ? null : () => _undo(undo),
+                icon: const Icon(Icons.undo_rounded, size: 18),
+                label: const Text('Hoàn tác'),
               ),
             if (line.choices.isNotEmpty && isLast) ...[
               const SizedBox(height: 6),

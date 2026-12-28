@@ -77,6 +77,29 @@ class VoiceTaskParser {
     unicode: true,
   );
 
+  /// Ngày sang năm mới xa hơn mức này thì coi là tin nhắn cũ.
+  static const _newYearWindow = Duration(days: 90);
+
+  /// Dùng sau khi đọc [source] với `rollPastDateToNextYear: false`.
+  ///
+  /// Cuối tháng 12, "ngày 5/1" không ghi năm là ngày sắp tới của năm sau, còn
+  /// "ngày 20/11" là hạn đã qua. Chỉ nhận khi cùng ngày tháng đó ở năm sau và
+  /// còn gần; "ngày 25" không ghi tháng thì giữ nguyên.
+  static DateTime? acrossNewYear(String source, DateTime? due, DateTime now) {
+    if (due == null || !due.isBefore(now)) {
+      return due;
+    }
+    final next = parse(source, now: now).dueDate;
+    final sameDayNextYear =
+        next != null &&
+        next.year == due.year + 1 &&
+        next.month == due.month &&
+        next.day == due.day;
+    return sameDayNextYear && next.difference(now) <= _newYearWindow
+        ? next
+        : due;
+  }
+
   /// [rollPastDateToNextYear]: "ngày 5 tháng 1" không ghi năm mà đã qua thì
   /// hiểu là năm sau. Nhập bằng giọng nói hoặc gõ thì nên bật; khi quét bảng
   /// hạn chót thì tắt, vì hạn đã qua phải bị bỏ đi.

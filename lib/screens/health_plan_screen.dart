@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../ai/health_coach.dart';
+import '../database/local_db.dart';
 import '../services/settings_service.dart';
+import '../services/undo.dart';
+import '../widgets/undo_bar.dart';
 import '../widgets/workout_schedule_sheet.dart';
 
 class HealthPlanScreen extends StatefulWidget {
@@ -34,19 +37,23 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
     super.initState();
     final profile = SettingsService.healthProfile;
     if (profile != null) {
-      _profile = profile;
-      _plan = HealthCoach.createPlan(profile);
-      _heightController.text = _formatNumber(profile.heightCm);
-      _weightController.text = _formatNumber(profile.weightKg);
-      _ageController.text = '${profile.age}';
-      _gender = profile.gender;
-      _goal = profile.goal;
-      _level = profile.level;
-      _daysPerWeek = profile.daysPerWeek;
-      _sessionMinutes = profile.sessionMinutes;
-      _equipment = profile.equipment;
-      _movementLimit = profile.movementLimit;
+      _fill(profile);
     }
+  }
+
+  void _fill(HealthProfile profile) {
+    _profile = profile;
+    _plan = HealthCoach.createPlan(profile);
+    _heightController.text = _formatNumber(profile.heightCm);
+    _weightController.text = _formatNumber(profile.weightKg);
+    _ageController.text = '${profile.age}';
+    _gender = profile.gender;
+    _goal = profile.goal;
+    _level = profile.level;
+    _daysPerWeek = profile.daysPerWeek;
+    _sessionMinutes = profile.sessionMinutes;
+    _equipment = profile.equipment;
+    _movementLimit = profile.movementLimit;
   }
 
   @override
@@ -105,6 +112,8 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
       movementLimit: _movementLimit,
     );
     setState(() => _isSaving = true);
+    // Có hồ sơ mới rồi thì không được lấy lại hồ sơ vừa xóa đè lên.
+    ScaffoldMessenger.of(context).clearSnackBars();
     await SettingsService.saveHealthProfile(profile);
     if (!mounted) {
       return;
@@ -118,6 +127,7 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
   }
 
   Future<void> _clearProfile() async {
+    final deleted = _profile!;
     await SettingsService.clearHealthProfile();
     if (!mounted) {
       return;
@@ -136,23 +146,42 @@ class _HealthPlanScreenState extends State<HealthPlanScreen> {
       _profile = null;
       _plan = null;
     });
+    showUndo(
+      ScaffoldMessenger.of(context),
+      'Đã xóa hồ sơ sức khỏe',
+      Undo(() async {
+        await SettingsService.saveHealthProfile(deleted);
+        // Có thể đã về trang chính, nơi thẻ "Hôm nay" cần tính lại.
+        LocalDb.notifyExternalChange();
+      }),
+      onUndone: () {
+        if (mounted) {
+          setState(() => _fill(deleted));
+        }
+      },
+    );
   }
 
   Future<void> _openSchedule(HealthPlan plan) async {
-    final count = await showWorkoutScheduleSheet(
+    final ids = await showWorkoutScheduleSheet(
       context,
       plan: plan,
       sessionMinutes: _profile!.sessionMinutes,
     );
-    if (!mounted || count == null) {
+    if (!mounted || ids == null) {
       return;
     }
     setState(() => _offerTasks = false);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(content: Text('Đã thêm $count buổi tập vào công việc')),
-      );
+    showUndo(
+      ScaffoldMessenger.of(context),
+      'Đã thêm ${ids.length} buổi tập vào công việc',
+      Undo.createdTasks(ids),
+      onUndone: () {
+        if (mounted) {
+          setState(() => _offerTasks = true);
+        }
+      },
+    );
   }
 
   Widget _taskOffer(HealthPlan plan) {

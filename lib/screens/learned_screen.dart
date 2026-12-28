@@ -8,8 +8,10 @@ import '../ai/routine_engine.dart';
 import '../ai/task_money.dart';
 import '../database/expense_db.dart';
 import '../database/local_db.dart';
+import '../services/undo.dart';
 import '../utils/expense_options.dart';
 import '../utils/task_options.dart';
+import '../widgets/undo_bar.dart';
 
 /// Cho người dùng thấy app đã học gì từ họ, và xóa điều học sai.
 class LearnedScreen extends StatefulWidget {
@@ -69,11 +71,48 @@ class _LearnedScreenState extends State<LearnedScreen> {
     _late = LateRiskModel.train(tasks, now);
   }
 
-  Future<void> _forget(Future<void> Function() action) async {
+  Future<void> _forget(Future<void> Function() action, Undo undo) async {
     await action();
-    if (mounted) {
-      setState(_load);
+    if (!mounted) {
+      return;
     }
+    setState(_load);
+    showUndo(
+      ScaffoldMessenger.of(context),
+      'App đã quên điều này',
+      undo,
+      onUndone: () {
+        if (mounted) {
+          setState(_load);
+        }
+      },
+    );
+  }
+
+  Future<void> _forgetLesson(String head, Lesson lesson) => _forget(
+    () => PersonalMemory.removeLesson(head, lesson),
+    Undo(() => PersonalMemory.putBack(head, lesson.text, lesson)),
+  );
+
+  Future<void> _forgetTopics(List<String> topics) {
+    // Chủ đề có thể đã bị quên một lần trước đó, phải trả lại đúng mốc cũ.
+    final before = {
+      for (final topic in topics) topic: PersonalMemory.forgottenAt(topic),
+    };
+    return _forget(
+      () async {
+        for (final topic in topics) {
+          await PersonalMemory.forget(topic);
+        }
+      },
+      Undo(() async {
+        for (final MapEntry(key: topic, value: at) in before.entries) {
+          await (at == null
+              ? PersonalMemory.remember(topic)
+              : PersonalMemory.forget(topic, now: at));
+        }
+      }),
+    );
   }
 
   Future<void> _confirmForgetLate() async {
@@ -98,7 +137,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
       ),
     );
     if (confirmed == true) {
-      await _forget(() => PersonalMemory.forget(PersonalMemory.lateTopic));
+      await _forgetTopics([PersonalMemory.lateTopic]);
     }
   }
 
@@ -135,10 +174,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
               _item(
                 '"${lesson.text}"',
                 _intentLabels[lesson.label] ?? lesson.label,
-                () => PersonalMemory.removeLesson(
-                  PersonalMemory.intentHead,
-                  lesson,
-                ),
+                () => _forgetLesson(PersonalMemory.intentHead, lesson),
               ),
           ]),
           _section(
@@ -154,13 +190,10 @@ class _LearnedScreenState extends State<LearnedScreen> {
                   word.display,
                   '${expenseCategoryFor(word.categoryId).label} · '
                   '${word.count}/${word.total} khoản',
-                  () async {
-                    for (final part in word.words) {
-                      await PersonalMemory.forget(
-                        PersonalMemory.wordTopic(part),
-                      );
-                    }
-                  },
+                  () => _forgetTopics([
+                    for (final part in word.words)
+                      PersonalMemory.wordTopic(part),
+                  ]),
                 ),
             ],
           ),
@@ -174,10 +207,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
                 _item(
                   '"${lesson.text}"',
                   categoryFor(lesson.label).label,
-                  () => PersonalMemory.removeLesson(
-                    PersonalMemory.taskHead,
-                    lesson,
-                  ),
+                  () => _forgetLesson(PersonalMemory.taskHead, lesson),
                 ),
             ],
           ),
@@ -192,10 +222,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
                 _item(
                   '"${lesson.text}"',
                   'Đã bỏ qua ${lesson.label} lần',
-                  () => PersonalMemory.removeLesson(
-                    PersonalMemory.moneyHead,
-                    lesson,
-                  ),
+                  () => _forgetLesson(PersonalMemory.moneyHead, lesson),
                 ),
             ],
           ),
@@ -211,11 +238,11 @@ class _LearnedScreenState extends State<LearnedScreen> {
                   routine.title,
                   '${routine.timeLabel} ${routine.cadenceLabel} · '
                   '${routine.occurrences} lần',
-                  () => PersonalMemory.forget(
+                  () => _forgetTopics([
                     PersonalMemory.routineTopic(
                       RoutineEngine.normalize(routine.title),
                     ),
-                  ),
+                  ]),
                 ),
             ],
           ),
@@ -272,7 +299,7 @@ class _LearnedScreenState extends State<LearnedScreen> {
         trailing: IconButton(
           tooltip: 'Quên',
           icon: const Icon(Icons.close_rounded),
-          onPressed: () => _forget(forget),
+          onPressed: forget,
         ),
       );
 }

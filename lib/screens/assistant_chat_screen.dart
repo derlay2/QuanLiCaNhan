@@ -7,6 +7,7 @@ import '../database/expense_db.dart';
 import '../models/task_model.dart';
 import '../services/local_assistant_llm.dart';
 import '../services/schedule_action_runner.dart';
+import '../services/undo.dart';
 import '../utils/app_log.dart';
 import '../utils/expense_options.dart';
 import '../widgets/model_download_dialog.dart';
@@ -24,12 +25,15 @@ class AssistantChatScreen extends StatefulWidget {
 }
 
 class _ChatMessage {
-  _ChatMessage({required this.text, required this.fromUser});
+  _ChatMessage({required this.text, required this.fromUser, this.undo});
 
   String text;
   final bool fromUser;
   ScheduleAction? action;
   ExpenseDraft? expense;
+
+  /// Cách trả lại việc vừa làm, hiện tới khi có câu tiếp theo.
+  final Undo? undo;
   bool resolved = false;
 
   bool get hasAction => action != null || expense != null;
@@ -142,9 +146,10 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     });
 
     var done = '';
+    Undo? undo;
     try {
       if (expense != null) {
-        await ExpenseDb.add(
+        final added = await ExpenseDb.add(
           amount: expense.amount,
           isIncome: false,
           categoryId: expense.categoryId,
@@ -152,8 +157,9 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
           note: expense.note,
         );
         done = 'Đã ghi chi tiêu ${formatMoney(expense.amount)}.';
+        undo = Undo.addedExpense(added.id);
       } else {
-        done = await ScheduleActionRunner.run(action!);
+        (message: done, :undo) = await ScheduleActionRunner.run(action!);
       }
     } catch (error, stackTrace) {
       AppLog.error('assistant_chat_screen', error, stackTrace);
@@ -162,7 +168,33 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _messages.add(_ChatMessage(text: done, fromUser: false));
+          _messages.add(_ChatMessage(text: done, fromUser: false, undo: undo));
+        });
+        _scrollToEnd();
+      }
+    }
+  }
+
+  Future<void> _undo(Undo undo) async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    var done = '';
+    try {
+      if (await undo.run()) {
+        done = 'Đã hoàn tác.';
+      }
+    } catch (error, stackTrace) {
+      AppLog.error('assistant_chat_screen', error, stackTrace);
+      done = 'Không hoàn tác được. Hãy thử lại sau.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (done.isNotEmpty) {
+            _messages.add(_ChatMessage(text: done, fromUser: false));
+          }
         });
         _scrollToEnd();
       }
@@ -224,6 +256,11 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                             index == _messages.length - 1 &&
                             message.text.isEmpty,
                         onConfirm: () => _confirm(message),
+                        onUndo:
+                            message.undo == null ||
+                                index != _messages.length - 1
+                            ? null
+                            : () => _undo(message.undo!),
                         onDismiss: () => setState(() {
                           message.resolved = true;
                           _messages.add(
@@ -312,6 +349,7 @@ class _Bubble extends StatelessWidget {
     required this.accent,
     required this.waiting,
     required this.onConfirm,
+    required this.onUndo,
     required this.onDismiss,
   });
 
@@ -319,6 +357,7 @@ class _Bubble extends StatelessWidget {
   final Color accent;
   final bool waiting;
   final VoidCallback onConfirm;
+  final VoidCallback? onUndo;
   final VoidCallback onDismiss;
 
   @override
@@ -354,6 +393,12 @@ class _Bubble extends StatelessWidget {
                       height: 1.4,
                     ),
                   ),
+                  if (onUndo != null)
+                    TextButton.icon(
+                      onPressed: onUndo,
+                      icon: const Icon(Icons.undo_rounded, size: 18),
+                      label: const Text('Hoàn tác'),
+                    ),
                   if (showActions)
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,

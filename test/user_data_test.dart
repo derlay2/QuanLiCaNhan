@@ -143,14 +143,14 @@ void main() {
       DateTime(2030, 1, 9, 6),
       DateTime(2030, 1, 11, 6),
     ];
-    final count = await ScheduleActionRunner.addTasks(
+    final ids = await ScheduleActionRunner.addTasks(
       title: 'Tập gym',
       dueDate: days.first,
       endAt: DateTime(2030, 1, 7, 7),
       dueDates: days,
       recurrence: TaskRecurrence.weekly,
     );
-    expect(count, 3);
+    expect(ids, hasLength(3));
     final tasks = LocalDb.getAllTasks()
       ..sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
     expect(tasks.map((t) => t.dueDate), days);

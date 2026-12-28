@@ -4,6 +4,8 @@ import '../ai/suggestion.dart';
 import '../ai/suggestion_actions.dart';
 import '../ai/suggestion_feedback.dart';
 import '../services/settings_service.dart';
+import '../services/undo.dart';
+import 'undo_bar.dart';
 
 /// Thẻ "Gợi ý cho bạn" với nút Áp dụng / Bỏ qua cho từng gợi ý.
 class SuggestionPanel extends StatefulWidget {
@@ -23,15 +25,15 @@ class _SuggestionPanelState extends State<SuggestionPanel> {
     setState(() => _busy.add(suggestion.id));
     try {
       final action = suggestion.action;
-      if (action != null) {
-        await applySuggestionAction(action);
-      }
+      final before = await SuggestionFeedback.snapshot(suggestion);
+      final undo = action == null
+          ? Undo(() async {})
+          : await applySuggestionAction(action);
       await SuggestionFeedback.accept(suggestion);
-      if (mounted && action != null) {
-        ScaffoldMessenger.of(context)
-          ..clearSnackBars()
-          ..showSnackBar(const SnackBar(content: Text('Đã áp dụng gợi ý')));
-      }
+      _offerUndo(
+        action == null ? 'Đã ẩn gợi ý' : 'Đã áp dụng gợi ý',
+        undo.and(() => SuggestionFeedback.restore(before)),
+      );
     } finally {
       if (mounted) {
         setState(() => _busy.remove(suggestion.id));
@@ -40,10 +42,29 @@ class _SuggestionPanelState extends State<SuggestionPanel> {
   }
 
   Future<void> _dismiss(Suggestion suggestion) async {
+    final before = await SuggestionFeedback.snapshot(suggestion);
     await SuggestionFeedback.dismiss(suggestion);
-    if (mounted) {
-      setState(() {});
+    _offerUndo(
+      'Đã bỏ qua gợi ý',
+      Undo(() => SuggestionFeedback.restore(before)),
+    );
+  }
+
+  void _offerUndo(String message, Undo undo) {
+    if (!mounted) {
+      return;
     }
+    setState(() {});
+    showUndo(
+      ScaffoldMessenger.of(context),
+      message,
+      undo,
+      onUndone: () {
+        if (mounted) {
+          setState(() {});
+        }
+      },
+    );
   }
 
   @override

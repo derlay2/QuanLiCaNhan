@@ -75,11 +75,16 @@ class TaskAssistant {
         _mentionsTask(text) &&
         _questionWord.hasMatch(text)) {
       // Có giờ cuối ngày thì "thứ 7" hỏi đúng hôm thứ Bảy là hôm nay.
-      final day = VoiceTaskParser.parse(
-        '${question.replaceAll('?', ' ')} lúc 23:59',
-        now: currentTime,
-        rollPastDateToNextYear: false,
-      ).dueDate;
+      final asked = '${question.replaceAll('?', ' ')} lúc 23:59';
+      final day = VoiceTaskParser.acrossNewYear(
+        asked,
+        VoiceTaskParser.parse(
+          asked,
+          now: currentTime,
+          rollPastDateToNextYear: false,
+        ).dueDate,
+        currentTime,
+      );
       if (day != null) {
         final label = '${_weekdays[day.weekday - 1]} ${day.day}/${day.month}';
         return _listAnswer(

@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import '../ai/category_learner.dart';
 import '../database/expense_db.dart';
 import '../models/expense_model.dart';
+import '../services/undo.dart';
 import '../utils/expense_options.dart';
 import '../widgets/hold_to_talk_button.dart';
+import '../widgets/undo_bar.dart';
 
 /// Thêm hoặc sửa một khoản thu/chi.
 class AddExpenseScreen extends StatefulWidget {
@@ -184,8 +186,15 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       ),
     );
     if (confirmed == true) {
-      await ExpenseDb.delete(widget.expense!.id);
+      final deleted = widget.expense!.copy();
+      await ExpenseDb.delete(deleted.id);
       if (mounted) {
+        // Màn này đóng lại, nút hoàn tác hiện ở trang Chi tiêu.
+        showUndo(
+          ScaffoldMessenger.of(context),
+          'Đã xóa ${formatMoney(deleted.amount)}',
+          Undo(() => ExpenseDb.restore(deleted)),
+        );
         Navigator.of(context).pop(true);
       }
     }

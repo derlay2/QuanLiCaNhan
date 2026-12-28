@@ -94,7 +94,7 @@ class _QuickSchedulePanelState extends State<QuickSchedulePanel> {
       return;
     }
 
-    final count = await ScheduleActionRunner.addTasks(
+    final ids = await ScheduleActionRunner.addTasks(
       title: title,
       dueDate: deadline,
       endAt: command.endAt,
@@ -102,7 +102,9 @@ class _QuickSchedulePanelState extends State<QuickSchedulePanel> {
       recurrence: command.recurrence,
     );
     await _finish(
-      count > 1 ? 'Đã thêm $count việc “$title”' : 'Đã thêm “$title”',
+      ids.length > 1
+          ? 'Đã thêm ${ids.length} việc “$title”'
+          : 'Đã thêm “$title”',
     );
   }
 

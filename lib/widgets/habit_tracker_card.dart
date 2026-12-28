@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../services/habit_repository.dart';
+import '../services/undo.dart';
 import '../theme/app_theme.dart';
+import 'undo_bar.dart';
 
 /// Khu vực riêng cho việc lặp lại hằng ngày (tập thể dục, đọc sách, uống nước).
 /// Mỗi thói quen hiện chuỗi ngày liên tiếp và nút đánh dấu hôm nay.
@@ -13,17 +15,18 @@ class HabitTrackerCard extends StatefulWidget {
 }
 
 class _HabitTrackerCardState extends State<HabitTrackerCard> {
-  @override
-  void initState() {
-    super.initState();
-  }
+  /// Thói quen vừa xóa, còn lấy lại được cho tới lần xóa hoặc thêm tiếp theo.
+  ({String name, Undo undo})? _removed;
 
   Future<void> _addHabit() async {
     final name = await showDialog<String>(
       context: context,
       builder: (_) => const _AddHabitDialog(),
     );
-    if (name != null) await HabitRepository.add(name);
+    if (name != null) {
+      await HabitRepository.add(name);
+      if (mounted) setState(() => _removed = null);
+    }
   }
 
   Future<void> _confirmRemove(Habit habit) async {
@@ -44,7 +47,22 @@ class _HabitTrackerCardState extends State<HabitTrackerCard> {
         ],
       ),
     );
-    if (ok == true) await HabitRepository.remove(habit.id);
+    if (ok != true) return;
+    await HabitRepository.remove(habit.id);
+    if (!mounted) return;
+    setState(
+      () => _removed = (
+        name: habit.name,
+        undo: Undo(
+          () => HabitRepository.merge(habit.id, habit.name, habit.days),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _undoRemove(Undo undo) async {
+    await undo.run();
+    if (mounted) setState(() => _removed = null);
   }
 
   @override
@@ -108,6 +126,11 @@ class _HabitTrackerCardState extends State<HabitTrackerCard> {
                     onToggle: () => HabitRepository.toggleDay(habit.id, today),
                     onRemove: () => _confirmRemove(habit),
                   ),
+              if (_removed case final removed?)
+                UndoRow(
+                  message: 'Đã xóa “${removed.name}”',
+                  onUndo: () => _undoRemove(removed.undo),
+                ),
             ],
           );
         },

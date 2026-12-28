@@ -110,6 +110,26 @@ class PersonalMemory {
     changes.value++;
   }
 
+  /// Điều đang nhớ cho đúng câu này, để trả lại bằng [putBack].
+  static Lesson? lessonOf(String head, String text) =>
+      _read(_scoped.box?.get(_key(head, text.trim())));
+
+  /// Đưa điều nhớ của [text] về như [before]; `null` là chưa từng nhớ.
+  static Future<void> putBack(String head, String text, Lesson? before) async {
+    final key = _key(head, text.trim());
+    if (before == null) {
+      await _scoped.box?.delete(key);
+    } else {
+      await _scoped.box?.put(key, {
+        'text': before.text,
+        'label': before.label,
+        'at': before.at.millisecondsSinceEpoch,
+        'corrected': before.corrected,
+      });
+    }
+    changes.value++;
+  }
+
   // --- Quên điều học từ lịch sử ---------------------------------------------
 
   static String wordTopic(String foldedWord) => 'word:$foldedWord';

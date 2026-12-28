@@ -76,6 +76,26 @@ class SuggestionFeedback {
     return items.take(maxVisible).toList();
   }
 
+  static List<String> _keysOf(Suggestion suggestion) => [
+    'seen:${suggestion.id}',
+    'last:${suggestion.type.name}',
+    'accepted:${suggestion.type.name}',
+    'dismissed:${suggestion.type.name}',
+  ];
+
+  /// Chụp lại phản hồi trước khi ghi, để trả về bằng [restore] khi hoàn tác.
+  static Future<Map<String, dynamic>> snapshot(Suggestion suggestion) async {
+    await init();
+    return {for (final key in _keysOf(suggestion)) key: _box.get(key)};
+  }
+
+  static Future<void> restore(Map<String, dynamic> before) async {
+    await init();
+    for (final MapEntry(:key, :value) in before.entries) {
+      await (value == null ? _box.delete(key) : _box.put(key, value));
+    }
+  }
+
   static Future<void> accept(Suggestion suggestion) =>
       _record(suggestion, 'accepted');
 

@@ -81,6 +81,12 @@ flutter test
 flutter test integration_test/life_links_device_test.dart -d emulator-5554
 ```
 
+6 ca hoan tac tren may ao (nhac han, tep dinh kem, giao dien):
+
+```bash
+flutter test integration_test/undo_device_test.dart -d emulator-5554
+```
+
 Kiem tra Firestore Rules va Storage Rules tren emulator (can Java 21, Node va
 Firebase CLI, khong dung toi Firebase that):
 

@@ -289,7 +289,7 @@ void main() {
     });
 
     test('thêm một việc, đủ giờ, lặp lại và danh mục', () async {
-      final text = await ScheduleActionRunner.run(
+      final (message: text, undo: _) = await ScheduleActionRunner.run(
         ScheduleAction(
           kind: ScheduleActionKind.add,
           title: 'Học Anh',
@@ -309,7 +309,7 @@ void main() {
 
     test('thêm nhiều ngày thì giờ kết thúc đi theo từng ngày', () async {
       final days = [DateTime(2026, 12, 28, 8), DateTime(2026, 12, 30, 8)];
-      final text = await ScheduleActionRunner.run(
+      final (message: text, undo: _) = await ScheduleActionRunner.run(
         ScheduleAction(
           kind: ScheduleActionKind.add,
           title: 'Tập gym',
@@ -349,27 +349,27 @@ void main() {
         dueDate: DateTime(2026, 12, 26, 18),
       );
       expect(
-        await ScheduleActionRunner.run(
+        (await ScheduleActionRunner.run(
           ScheduleAction(
             kind: ScheduleActionKind.move,
             title: 'Họp nhóm',
             taskId: meeting.id,
             dueDate: DateTime(2026, 12, 27, 10),
           ),
-        ),
+        )).message,
         'Đã dời "Họp nhóm".',
       );
       expect(LocalDb.getTask(meeting.id)!.dueDate, DateTime(2026, 12, 27, 10));
       expect(LocalDb.getTask(other.id)!.dueDate, DateTime(2026, 12, 26, 18));
 
       expect(
-        await ScheduleActionRunner.run(
+        (await ScheduleActionRunner.run(
           ScheduleAction(
             kind: ScheduleActionKind.cancel,
             title: 'Họp nhóm',
             taskId: meeting.id,
           ),
-        ),
+        )).message,
         'Đã hủy "Họp nhóm".',
       );
       expect(LocalDb.getAllTasks().map((t) => t.id), [other.id]);
@@ -377,7 +377,7 @@ void main() {
 
     test('ghi tiền: đúng thu chi, ngày và nhóm mặc định', () async {
       expect(
-        await ScheduleActionRunner.run(
+        (await ScheduleActionRunner.run(
           ScheduleAction(
             kind: ScheduleActionKind.money,
             title: 'Cà phê',
@@ -388,11 +388,11 @@ void main() {
               date: DateTime(2026, 12, 24),
             ),
           ),
-        ),
+        )).message,
         'Đã ghi chi 35.000 đ.',
       );
       expect(
-        await ScheduleActionRunner.run(
+        (await ScheduleActionRunner.run(
           const ScheduleAction(
             kind: ScheduleActionKind.money,
             title: 'Nam trả',
@@ -402,7 +402,7 @@ void main() {
               isIncome: true,
             ),
           ),
-        ),
+        )).message,
         'Đã ghi thu 500.000 đ.',
       );
       final saved = ExpenseDb.getAll().toList();

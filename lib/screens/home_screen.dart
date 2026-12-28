@@ -10,6 +10,7 @@ import '../ai/personal_memory.dart';
 import '../ai/task_money.dart';
 import '../ai/today_overview.dart';
 import '../database/expense_db.dart';
+import '../services/undo.dart';
 import '../theme/app_theme.dart';
 import '../database/local_db.dart';
 import '../models/expense_model.dart';
@@ -35,6 +36,7 @@ import '../widgets/home/week_calendar.dart';
 import '../widgets/record_expense_sheet.dart';
 import '../widgets/task_card.dart';
 import '../widgets/today_card.dart';
+import '../widgets/undo_bar.dart';
 import 'add_task_screen.dart';
 import 'health_plan_screen.dart';
 import 'settings_screen.dart';
@@ -458,7 +460,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final wasDone = task.isCompleted;
     await LocalDb.toggleCompleted(task.id);
     await _reloadTasks();
-    if (!mounted || wasDone) {
+    if (!mounted) {
+      return;
+    }
+    if (wasDone) {
+      // Nút "Hoàn tác" của lần đánh dấu xong trước đó không còn đúng nữa.
+      ScaffoldMessenger.of(context).clearSnackBars();
       return;
     }
     // Chỉ thông báo khi đánh dấu hoàn thành. Hoàn tác gọi lại đúng thao tác đó.
@@ -473,28 +480,19 @@ class _HomeScreenState extends State<HomeScreen> {
               '${formatMoney(expense.amount)}';
     final todayAllDone =
         _todayTasks.isNotEmpty && _todayTasks.every((t) => t.isCompleted);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            todayAllDone
-                ? 'Xong hết việc hôm nay, giỏi lắm!$recorded'
-                : 'Đã hoàn thành “${task.title}”$recorded',
-          ),
-          persist: false,
-          action: SnackBarAction(
-            label: 'Hoàn tác',
-            onPressed: () async {
-              await LocalDb.toggleCompleted(task.id);
-              if (expense != null) {
-                await ExpenseDb.delete(expense.id);
-              }
-              await _reloadTasks();
-            },
-          ),
-        ),
-      );
+    showUndo(
+      ScaffoldMessenger.of(context),
+      todayAllDone
+          ? 'Xong hết việc hôm nay, giỏi lắm!$recorded'
+          : 'Đã hoàn thành “${task.title}”$recorded',
+      Undo(() async {
+        await LocalDb.toggleCompleted(task.id);
+        if (expense != null) {
+          await ExpenseDb.delete(expense.id);
+        }
+        LocalDb.notifyExternalChange();
+      }),
+    );
   }
 
   /// Công việc có hạn chót trong ngày hôm nay, dùng cho thanh tiến độ.
@@ -535,38 +533,31 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     setState(() => _selectedCalendarDate = DateUtils.dateOnly(dueDate));
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            'Đã thêm “${copy.title}” vào ${dueDate.day.toString().padLeft(2, '0')}/'
-            '${dueDate.month.toString().padLeft(2, '0')}/${dueDate.year}',
-          ),
-        ),
-      );
+    showUndo(
+      ScaffoldMessenger.of(context),
+      'Đã thêm “${copy.title}” vào ${dueDate.day.toString().padLeft(2, '0')}/'
+      '${dueDate.month.toString().padLeft(2, '0')}/${dueDate.year}',
+      Undo.createdTasks([copy.id]),
+    );
   }
 
   /// Đổi giờ của chính công việc (kéo thẻ trên lịch tuần), không tạo bản sao.
   Future<void> _changeTaskTime(TaskModel task, DateTime newDueDate) async {
+    final before = task.copy();
     await LocalDb.updateTask(id: task.id, dueDate: newDueDate);
     await _reloadTasks();
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            '“${task.title}” đổi thành '
-            '${newDueDate.day.toString().padLeft(2, '0')}/'
-            '${newDueDate.month.toString().padLeft(2, '0')} '
-            '${newDueDate.hour.toString().padLeft(2, '0')}:'
-            '${newDueDate.minute.toString().padLeft(2, '0')}',
-          ),
-        ),
-      );
+    showUndo(
+      ScaffoldMessenger.of(context),
+      '“${task.title}” đổi thành '
+      '${newDueDate.day.toString().padLeft(2, '0')}/'
+      '${newDueDate.month.toString().padLeft(2, '0')} '
+      '${newDueDate.hour.toString().padLeft(2, '0')}:'
+      '${newDueDate.minute.toString().padLeft(2, '0')}',
+      Undo.rescheduledTask(before),
+    );
   }
 
   /// Sau khi thả công việc vào một ngày/giờ trên lịch: hỏi người dùng muốn
@@ -635,19 +626,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    ScaffoldMessenger.of(context).clearSnackBars();
-    final controller = ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Đã xóa công việc'),
-        persist: false,
-        action: SnackBarAction(
-          label: 'Hoàn tác',
-          onPressed: () async {
-            await LocalDb.restoreTask(deletedTask);
-            await _reloadTasks();
-          },
-        ),
-      ),
+    final controller = showUndo(
+      ScaffoldMessenger.of(context),
+      'Đã xóa công việc',
+      Undo.deletedTask(deletedTask),
     );
     // Chỉ xóa tệp đính kèm khi người dùng không hoàn tác.
     final reason = await controller.closed;

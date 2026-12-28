@@ -7,11 +7,13 @@ import '../database/expense_db.dart';
 import '../database/local_db.dart';
 import '../models/expense_model.dart';
 import '../services/settings_service.dart';
+import '../services/undo.dart';
 import '../theme/app_theme.dart';
 import '../utils/expense_options.dart';
 import '../widgets/hide_on_keyboard.dart';
 import '../widgets/hold_to_talk_button.dart';
 import '../widgets/suggestion_panel.dart';
+import '../widgets/undo_bar.dart';
 import 'add_expense_screen.dart';
 
 /// Quản lý chi tiêu: tổng kết theo tháng, ngân sách, chi theo danh mục và
@@ -65,28 +67,26 @@ class _FinanceScreenState extends State<FinanceScreen> {
   int get _totalIncome =>
       _items.where((e) => e.isIncome).fold(0, (sum, e) => sum + e.amount);
 
-  void _showMessage(String message, {SnackBarAction? action}) {
+  void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(content: Text(message), action: action, persist: false),
-      );
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// Cảnh báo khi khoản chi vừa thêm làm chạm 80% hoặc vượt ngân sách.
-  void _checkBudget(int before) {
+  String? _budgetWarning(int before) {
     final budget = SettingsService.monthlyBudget;
     if (budget <= 0 || !_isCurrentMonth) {
-      return;
+      return null;
     }
     final after = _totalExpense;
     if (before <= budget && after > budget) {
-      _showMessage(
-        'Bạn đã vượt ngân sách tháng ${formatMoney(after - budget)}!',
-      );
-    } else if (before < budget * 0.8 && after >= budget * 0.8) {
-      _showMessage('Bạn đã dùng hơn 80% ngân sách tháng này.');
+      return 'Bạn đã vượt ngân sách tháng ${formatMoney(after - budget)}!';
     }
+    if (before < budget * 0.8 && after >= budget * 0.8) {
+      return 'Bạn đã dùng hơn 80% ngân sách tháng này.';
+    }
+    return null;
   }
 
   /// Người dùng tự chọn thu hoặc chi cho câu đang nhập; `null` là để app đoán.
@@ -170,17 +170,17 @@ class _FinanceScreenState extends State<FinanceScreen> {
       _reload();
     }
     final category = expenseCategoryFor(expense.categoryId);
-    _showMessage(
-      'Đã ghi ${expense.isIncome ? 'thu' : 'chi'} '
-      '${formatMoney(expense.amount)} · ${category.label}',
-      action: SnackBarAction(
-        label: 'Hoàn tác',
-        onPressed: () => ExpenseDb.delete(expense.id),
-      ),
+    // Gộp vào một câu: thông báo thứ hai sẽ đẩy mất nút hoàn tác.
+    final warning = expense.isIncome ? null : _budgetWarning(before);
+    showUndo(
+      ScaffoldMessenger.of(context),
+      [
+        'Đã ghi ${expense.isIncome ? 'thu' : 'chi'} '
+            '${formatMoney(expense.amount)} · ${category.label}',
+        ?warning,
+      ].join('\n'),
+      Undo.addedExpense(expense.id),
     );
-    if (!expense.isIncome) {
-      _checkBudget(before);
-    }
   }
 
   Future<void> _openEditor([ExpenseModel? expense]) async {
@@ -194,7 +194,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
       ),
     );
     if (saved == true && mounted && expense == null) {
-      _checkBudget(before);
+      final warning = _budgetWarning(before);
+      if (warning != null) {
+        _showMessage(warning);
+      }
     }
   }
 
@@ -228,12 +231,10 @@ class _FinanceScreenState extends State<FinanceScreen> {
     if (!mounted) {
       return;
     }
-    _showMessage(
+    showUndo(
+      ScaffoldMessenger.of(context),
       'Đã xóa ${formatMoney(deleted.amount)}',
-      action: SnackBarAction(
-        label: 'Hoàn tác',
-        onPressed: () => ExpenseDb.restore(deleted),
-      ),
+      Undo(() => ExpenseDb.restore(deleted)),
     );
   }
 
