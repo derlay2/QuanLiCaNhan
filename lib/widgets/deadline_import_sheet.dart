@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -6,11 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../database/local_db.dart';
+import '../screens/image_crop_screen.dart';
 import '../services/image_text_service.dart';
+import '../services/settings_service.dart';
 import '../services/undo.dart';
+import '../utils/assignment_reader.dart';
 import '../utils/calendar_image_parser.dart';
 import '../utils/deadline_extractor.dart';
 import '../utils/ics_codec.dart';
+import '../utils/image_crop.dart';
 import '../utils/xlsx_reader.dart';
 import '../utils/app_log.dart';
 import 'undo_bar.dart';
@@ -69,6 +74,13 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
   bool _isSaving = false;
   String? _sourceLabel;
 
+  /// Ảnh phân công đang xem, để đổi sang người khác mà không phải chụp lại.
+  ({AssignmentReader image, String label})? _people;
+
+  /// Ảnh đang xem và khung đã cắt, để cắt lại mà không phải chụp lại.
+  _Photo? _photo;
+  bool _isReading = false;
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +105,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     final unseen = _unseen(found);
     setState(() {
       _sourceLabel = label;
+      _people = null;
       _duplicateCount = found.length - unseen.length;
       _found = unseen;
       _selected = {for (var i = 0; i < unseen.length; i++) i};
@@ -126,6 +139,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
   }
 
   void _onTextChanged(String value) {
+    _photo = null;
     _load(DeadlineExtractor.extract(value));
   }
 
@@ -148,6 +162,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     try {
       final rows = XlsxReader.readRows(await File(file.path!).readAsBytes());
       _controller.clear();
+      _photo = null;
       _load(DeadlineExtractor.extractFromRows(rows), label: file.name);
       if (_found.isEmpty) {
         _showMessage(
@@ -167,6 +182,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     try {
       final content = await File(file.path!).readAsString();
       _controller.clear();
+      _photo = null;
       _load(IcsCodec.parse(content), label: file.name);
       if (_found.isEmpty) {
         _showMessage(
@@ -178,23 +194,89 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     }
   }
 
-  Future<void> _scanImage(ImageSource source) async {
+  /// Chụp hoặc chọn ảnh, cho cắt, rồi đưa chữ đọc được cho [use].
+  Future<void> _openPhoto(
+    ImageSource source,
+    Future<void> Function(List<OcrLine> lines) use,
+  ) async {
     try {
-      final text = await ImageTextService.recognizeFromImage(source);
-      if (text == null) {
-        return;
-      }
-      _controller.text = text;
-      _load(
-        DeadlineExtractor.extract(text),
-        label: source == ImageSource.camera ? 'Ảnh chụp' : 'Ảnh',
-      );
-      if (_found.isEmpty) {
-        _showMessage('Không nhận ra ngày giờ trong ảnh.');
+      final path = await ImageTextService.pickImage(source);
+      if (path != null && mounted) {
+        await _cropAndRead(_Photo(path, CropArea.whole, use));
       }
     } catch (error, stackTrace) {
       AppLog.error('deadline_import_sheet', error, stackTrace);
+      _showMessage('Không mở được ảnh.');
+    }
+  }
+
+  Future<void> _cropAndRead(_Photo photo) async {
+    final area = await showImageCrop(context, photo.path, initial: photo.area);
+    if (area == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _photo = _Photo(photo.path, area, photo.use);
+      _isReading = true;
+    });
+    try {
+      final lines = await ImageTextService.readLines(photo.path, area: area);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isReading = false);
+      await photo.use(lines);
+    } catch (error, stackTrace) {
+      AppLog.error('deadline_import_sheet', error, stackTrace);
       _showMessage('Không nhận diện được chữ trong ảnh.');
+    } finally {
+      if (mounted && _isReading) {
+        setState(() => _isReading = false);
+      }
+    }
+  }
+
+  Future<void> _scanImage(ImageSource source) =>
+      _openPhoto(source, (lines) async {
+        _controller.text = lines.map((line) => line.text).join('\n');
+        final image = AssignmentReader.read(lines);
+        final label = source == ImageSource.camera ? 'Ảnh chụp' : 'Ảnh';
+        _load(image.everything, label: label);
+        if (image.shouldAsk) {
+          await _askWhoAmI(image, label);
+        } else if (_found.isEmpty) {
+          _showMessage('Không nhận ra ngày giờ trong ảnh.');
+        }
+      });
+
+  /// Ảnh phân công có nhiều người: hỏi người dùng là ai rồi chỉ giữ việc của họ
+  /// và việc chung. Bỏ qua câu hỏi thì giữ tất cả.
+  Future<void> _askWhoAmI(AssignmentReader image, String label) async {
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _WhoAmIDialog(image: image, lastName: SettingsService.assignmentName),
+    );
+    if (!mounted) {
+      return;
+    }
+    if (typed == null) {
+      _load(image.everything, label: label);
+      setState(() => _people = (image: image, label: label));
+      return;
+    }
+    final matches = image.namesMatching(typed);
+    final name = matches.length > 1
+        ? await _pickCalendarName(matches)
+        : (matches.firstOrNull ?? typed);
+    if (name == null || !mounted) {
+      return;
+    }
+    unawaited(SettingsService.setAssignmentName(name));
+    _load(image.forPerson(name), label: '$label, việc của $name');
+    setState(() => _people = (image: image, label: label));
+    if (_found.isEmpty && _duplicateCount == 0) {
+      _showMessage('Không thấy việc có ngày giờ của $name.');
     }
   }
 
@@ -204,13 +286,7 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
     if (name == null || name.isEmpty) {
       return;
     }
-    try {
-      final lines = await ImageTextService.recognizeLinesFromImage(
-        ImageSource.gallery,
-      );
-      if (lines == null || !mounted) {
-        return;
-      }
+    await _openPhoto(ImageSource.gallery, (lines) async {
       final found = CalendarImageParser.forPerson(
         lines,
         name,
@@ -232,17 +308,14 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
         chosen = found.where((d) => d.title == picked).toList();
       }
       _load(chosen, label: 'Lịch ảnh: $name');
-    } catch (error, stackTrace) {
-      AppLog.error('deadline_import_sheet.calendar', error, stackTrace);
-      _showMessage('Không đọc được ảnh lịch.');
-    }
+    });
   }
 
   Future<String?> _pickCalendarName(List<String> titles) {
     return showDialog<String>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
-        title: const Text('Chọn đúng người trong lịch'),
+        title: const Text('Chọn đúng người'),
         children: [
           for (final title in titles)
             SimpleDialogOption(
@@ -330,157 +403,216 @@ class _DeadlineImportSheetState extends State<_DeadlineImportSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.75,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'Nhập công việc',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+    // useSafeArea của bảng trượt chỉ tránh mép trên; SafeArea ở đây chừa đúng
+    // chiều cao thanh điều hướng của máy, và không chừa khi bàn phím đang mở.
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.75,
+          child: Column(
+            children: [
+              // Phần trên cuộn được để nút Thêm luôn còn chỗ khi mở bàn phím.
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Nhập công việc',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _isSaving ? null : _pasteFromClipboard,
+                            icon: const Icon(Icons.content_paste_rounded),
+                            label: const Text('Dán'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Dán tin nhắn, email hoặc danh sách việc, hoặc chọn tệp và ảnh. '
+                        'Dòng nào có ngày giờ sẽ thành công việc có hạn chót.',
+                        style: TextStyle(color: Colors.black54, fontSize: 13),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _controller,
+                        enabled: !_isSaving,
+                        minLines: 3,
+                        maxLines: 5,
+                        onChanged: _onTextChanged,
+                        decoration: InputDecoration(
+                          hintText: 'Ví dụ: Nộp báo cáo trước 17h ngày 10/12',
+                          filled: true,
+                          fillColor: const Color(0xFFF5F7F8),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _isSaving ? null : _pickExcel,
+                            icon: const Icon(Icons.table_chart_outlined),
+                            label: const Text('Excel'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _isSaving ? null : _pickIcs,
+                            icon: const Icon(Icons.event_note_outlined),
+                            label: const Text('Lịch .ics'),
+                          ),
+                          if (ImageTextService.isSupported) ...[
+                            OutlinedButton.icon(
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => _scanImage(ImageSource.camera),
+                              icon: const Icon(Icons.photo_camera_outlined),
+                              label: const Text('Chụp ảnh'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _isSaving
+                                  ? null
+                                  : () => _scanImage(ImageSource.gallery),
+                              icon: const Icon(Icons.image_outlined),
+                              label: const Text('Chọn ảnh'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: _isSaving
+                                  ? null
+                                  : _scanCalendarForPerson,
+                              icon: const Icon(Icons.person_search_outlined),
+                              label: const Text('Lịch ảnh theo tên'),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (_isReading)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 12),
+                          child: Row(
+                            children: [
+                              SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              SizedBox(width: 12),
+                              Text('Đang đọc chữ trong ảnh...'),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        if (_sourceLabel != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'Nguồn: $_sourceLabel',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.black54),
+                          ),
+                        ],
+                        if (_photo != null || _people != null)
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              if (_photo case final photo?)
+                                TextButton.icon(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () => _cropAndRead(photo),
+                                  icon: const Icon(Icons.crop_rounded),
+                                  label: const Text('Cắt lại'),
+                                ),
+                              if (_people case final people?)
+                                TextButton.icon(
+                                  onPressed: _isSaving
+                                      ? null
+                                      : () => _askWhoAmI(
+                                          people.image,
+                                          people.label,
+                                        ),
+                                  icon: const Icon(
+                                    Icons.switch_account_outlined,
+                                  ),
+                                  label: const Text('Đổi người'),
+                                ),
+                            ],
+                          ),
+                      ],
+                      const SizedBox(height: 12),
+                      Text(
+                        _found.isEmpty
+                            ? (_duplicateCount > 0
+                                  ? 'Tất cả $_duplicateCount công việc đã có trong danh sách.'
+                                  : 'Chưa nhận diện được công việc có ngày giờ.')
+                            : 'Nhận diện ${_found.length} công việc:',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      for (var index = 0; index < _found.length; index++)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: IconButton(
+                            tooltip: 'Sửa tên',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: _isSaving
+                                ? null
+                                : () => _editTitle(index),
+                          ),
+                          value: _selected.contains(index),
+                          onChanged: _isSaving
+                              ? null
+                              : (value) => setState(() {
+                                  if (value ?? false) {
+                                    _selected.add(index);
+                                  } else {
+                                    _selected.remove(index);
+                                  }
+                                }),
+                          title: Text(_itemAt(index).title),
+                          subtitle: Text(
+                            'Hạn: ${_formatDate(_itemAt(index).dueDate)}\n“${_itemAt(index).source}”',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          isThreeLine: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                        ),
+                    ],
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: _isSaving ? null : _pasteFromClipboard,
-                  icon: const Icon(Icons.content_paste_rounded),
-                  label: const Text('Dán'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Dán tin nhắn, email hoặc danh sách việc, hoặc chọn tệp và ảnh. '
-              'Dòng nào có ngày giờ sẽ thành công việc có hạn chót.',
-              style: TextStyle(color: Colors.black54, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              enabled: !_isSaving,
-              minLines: 3,
-              maxLines: 5,
-              onChanged: _onTextChanged,
-              decoration: InputDecoration(
-                hintText: 'Ví dụ: Nộp báo cáo trước 17h ngày 10/12',
-                filled: true,
-                fillColor: const Color(0xFFF5F7F8),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _isSaving ? null : _pickExcel,
-                  icon: const Icon(Icons.table_chart_outlined),
-                  label: const Text('Excel'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _isSaving ? null : _pickIcs,
-                  icon: const Icon(Icons.event_note_outlined),
-                  label: const Text('Lịch .ics'),
-                ),
-                if (ImageTextService.isSupported) ...[
-                  OutlinedButton.icon(
-                    onPressed: _isSaving
-                        ? null
-                        : () => _scanImage(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Chụp ảnh'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _isSaving
-                        ? null
-                        : () => _scanImage(ImageSource.gallery),
-                    icon: const Icon(Icons.image_outlined),
-                    label: const Text('Chọn ảnh'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: _isSaving ? null : _scanCalendarForPerson,
-                    icon: const Icon(Icons.person_search_outlined),
-                    label: const Text('Lịch ảnh theo tên'),
-                  ),
-                ],
-              ],
-            ),
-            if (_sourceLabel != null) ...[
               const SizedBox(height: 8),
-              Text(
-                'Nguồn: $_sourceLabel',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.black54),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _selected.isEmpty || _isSaving ? null : _save,
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_task_rounded),
+                  label: Text('Thêm ${_selected.length} công việc'),
+                ),
               ),
             ],
-            const SizedBox(height: 12),
-            Text(
-              _found.isEmpty
-                  ? (_duplicateCount > 0
-                        ? 'Tất cả $_duplicateCount công việc đã có trong danh sách.'
-                        : 'Chưa nhận diện được công việc có ngày giờ.')
-                  : 'Nhận diện ${_found.length} công việc:',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            Expanded(
-              child: ListView.builder(
-                itemCount: _found.length,
-                itemBuilder: (context, index) {
-                  final item = _itemAt(index);
-                  return CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    secondary: IconButton(
-                      tooltip: 'Sửa tên',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: _isSaving ? null : () => _editTitle(index),
-                    ),
-                    value: _selected.contains(index),
-                    onChanged: _isSaving
-                        ? null
-                        : (value) => setState(() {
-                            if (value ?? false) {
-                              _selected.add(index);
-                            } else {
-                              _selected.remove(index);
-                            }
-                          }),
-                    title: Text(item.title),
-                    subtitle: Text(
-                      'Hạn: ${_formatDate(item.dueDate)}\n“${item.source}”',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    isThreeLine: true,
-                    controlAffinity: ListTileControlAffinity.leading,
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _selected.isEmpty || _isSaving ? null : _save,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_task_rounded),
-                label: Text('Thêm ${_selected.length} công việc'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -574,4 +706,99 @@ class _PersonNameDialogState extends State<_PersonNameDialog> {
       ],
     );
   }
+}
+
+/// "Bạn là ai trong danh sách này?". Trả về tên, hoặc `null` khi lấy tất cả.
+class _WhoAmIDialog extends StatefulWidget {
+  const _WhoAmIDialog({required this.image, required this.lastName});
+
+  final AssignmentReader image;
+  final String lastName;
+
+  @override
+  State<_WhoAmIDialog> createState() => _WhoAmIDialogState();
+}
+
+class _WhoAmIDialogState extends State<_WhoAmIDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty || !widget.image.knows(name)) {
+      setState(
+        () => _error = name.isEmpty
+            ? 'Bạn chọn hoặc gõ tên nhé'
+            : 'Không thấy tên này trong ảnh',
+      );
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = widget.image.namesMatching(widget.lastName);
+    final names = {...last, ...widget.image.names};
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Bạn là ai trong danh sách này?'),
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('App chỉ giữ việc của bạn và việc chung của cả nhóm.'),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final name in names)
+                ActionChip(
+                  avatar: last.contains(name)
+                      ? const Icon(Icons.history_rounded)
+                      : null,
+                  label: Text(name),
+                  onPressed: () => Navigator.of(context).pop(name),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _controller,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: 'Hoặc gõ tên của bạn',
+              errorText: _error,
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Lấy tất cả'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Lọc')),
+      ],
+    );
+  }
+}
+
+class _Photo {
+  const _Photo(this.path, this.area, this.use);
+
+  final String path;
+  final CropArea area;
+
+  /// Làm gì với chữ đọc được; cắt lại thì làm lại đúng việc này.
+  final Future<void> Function(List<OcrLine> lines) use;
 }

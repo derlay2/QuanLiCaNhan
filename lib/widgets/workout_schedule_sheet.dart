@@ -114,91 +114,96 @@ class _WorkoutScheduleSheetState extends State<_WorkoutScheduleSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.8,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Thêm lịch tập vào công việc',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Các buổi trong 7 ngày tới. Buổi trùng với công việc đã có được '
-              'bỏ chọn sẵn; bạn có thể chọn lại nếu vẫn muốn giữ.',
-              style: TextStyle(color: Colors.black54, fontSize: 13),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(Icons.schedule_rounded, color: Color(0xFF176B87)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Giờ bắt đầu mỗi buổi: ${_time.format(context)} '
-                    '(${widget.sessionMinutes} phút)',
-                  ),
-                ),
-                TextButton(
-                  onPressed: _isSaving ? null : _pickTime,
-                  child: const Text('Đổi giờ'),
-                ),
-              ],
-            ),
-            const Divider(height: 16),
-            Expanded(
-              child: _sessions.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Không còn buổi tập nào trong 7 ngày tới '
-                        '(ngày nghỉ hoặc giờ đã qua).',
-                        textAlign: TextAlign.center,
-                      ),
-                    )
-                  : ListView.builder(
-                      itemCount: _sessions.length,
-                      itemBuilder: (context, index) {
-                        final session = _sessions[index];
-                        return _SessionTile(
-                          title:
-                              '${_dayLabel(session)} · '
-                              '${_timeLabel(session.start)}–'
-                              '${_timeLabel(session.end)}',
-                          activity: session.activity,
-                          warning: _warningFor(session),
-                          warningColor: _warning,
-                          value: _selected.contains(index),
-                          enabled: !session.alreadyAdded && !_isSaving,
-                          onChanged: (value) => setState(() {
-                            if (value ?? false) {
-                              _selected.add(index);
-                            } else {
-                              _selected.remove(index);
-                            }
-                          }),
-                        );
-                      },
-                    ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _selected.isEmpty || _isSaving ? null : _save,
-                icon: _isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.add_task_rounded),
-                label: Text('Thêm ${_selected.length} buổi tập'),
+    // useSafeArea của bảng trượt chỉ tránh mép trên; SafeArea ở đây chừa đúng
+    // chiều cao thanh điều hướng của máy.
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottomInset),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.8,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Thêm lịch tập vào công việc',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              const Text(
+                'Các buổi trong 7 ngày tới. Buổi trùng với công việc đã có được '
+                'bỏ chọn sẵn; bạn có thể chọn lại nếu vẫn muốn giữ.',
+                style: TextStyle(color: Colors.black54, fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(Icons.schedule_rounded, color: Color(0xFF176B87)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Giờ bắt đầu mỗi buổi: ${_time.format(context)} '
+                      '(${widget.sessionMinutes} phút)',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _isSaving ? null : _pickTime,
+                    child: const Text('Đổi giờ'),
+                  ),
+                ],
+              ),
+              const Divider(height: 16),
+              Expanded(
+                child: _sessions.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Không còn buổi tập nào trong 7 ngày tới '
+                          '(ngày nghỉ hoặc giờ đã qua).',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: _sessions.length,
+                        itemBuilder: (context, index) {
+                          final session = _sessions[index];
+                          return _SessionTile(
+                            title:
+                                '${_dayLabel(session)} · '
+                                '${_timeLabel(session.start)}–'
+                                '${_timeLabel(session.end)}',
+                            activity: session.activity,
+                            warning: _warningFor(session),
+                            warningColor: _warning,
+                            value: _selected.contains(index),
+                            enabled: !session.alreadyAdded && !_isSaving,
+                            onChanged: (value) => setState(() {
+                              if (value ?? false) {
+                                _selected.add(index);
+                              } else {
+                                _selected.remove(index);
+                              }
+                            }),
+                          );
+                        },
+                      ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _selected.isEmpty || _isSaving ? null : _save,
+                  icon: _isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_task_rounded),
+                  label: Text('Thêm ${_selected.length} buổi tập'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

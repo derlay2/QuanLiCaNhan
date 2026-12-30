@@ -61,7 +61,29 @@ class CalendarImageParser {
     required DateTime now,
   }) {
     final needle = foldVietnamese(query).trim();
-    if (needle.isEmpty || lines.isEmpty) {
+    if (needle.isEmpty) {
+      return const [];
+    }
+    return [
+      for (final event in events(lines, now: now))
+        if (foldVietnamese(event.source).contains(needle))
+          event.title.isEmpty
+              ? DetectedDeadline(
+                  source: event.source,
+                  title: query.trim(),
+                  dueDate: event.dueDate,
+                )
+              : event,
+    ];
+  }
+
+  /// Mọi sự kiện trong các ô lịch, theo ngày. Rỗng khi ảnh không phải lịch dạng
+  /// ô. Tên có thể rỗng khi ô chỉ ghi giờ.
+  static List<DetectedDeadline> events(
+    List<OcrLine> lines, {
+    required DateTime now,
+  }) {
+    if (lines.isEmpty) {
       return const [];
     }
 
@@ -119,9 +141,6 @@ class CalendarImageParser {
       if (line.centerY <= headerY) {
         continue;
       }
-      if (!foldVietnamese(line.text).contains(needle)) {
-        continue;
-      }
       final column = _nearestColumn(headers, line.centerX);
       final row = _rowOf(rows, line.centerY);
       if (column == null || row == null) {
@@ -133,7 +152,7 @@ class CalendarImageParser {
       result.add(
         DetectedDeadline(
           source: line.text.trim(),
-          title: parsed.title.isEmpty ? query.trim() : parsed.title,
+          title: parsed.title,
           dueDate: parsed.dueDate,
         ),
       );

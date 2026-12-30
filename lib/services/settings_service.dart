@@ -19,6 +19,7 @@ class SettingsService {
   static const _guestModeKey = 'guest_mode';
   static const _appLockKey = 'app_lock_enabled';
   static const _monthlyBudgetKey = 'monthly_budget';
+  static const _assignmentNameKey = 'assignment_name';
   static const _smartSuggestionsKey = 'smart_suggestions';
   static const _healthHeightCmKey = 'health_height_cm';
   static const _healthWeightKgKey = 'health_weight_kg';
@@ -115,6 +116,15 @@ class SettingsService {
   /// Hiện thẻ "Gợi ý cho bạn" dựa trên thói quen sử dụng.
   static bool get smartSuggestions =>
       (_box.get(_smartSuggestionsKey, defaultValue: true) as bool?) ?? true;
+
+  /// Tên người dùng đã chọn khi đọc ảnh phân công, để lần sau đề xuất sẵn. Chỉ
+  /// nằm trên máy, riêng cho từng tài khoản.
+  static String get assignmentName =>
+      _personalBox?.get(_assignmentNameKey) as String? ?? '';
+
+  static Future<void> setAssignmentName(String name) async {
+    await _personalBox?.put(_assignmentNameKey, name);
+  }
 
   static Future<void> setSmartSuggestions(bool enabled) async {
     await _box.put(_smartSuggestionsKey, enabled);
