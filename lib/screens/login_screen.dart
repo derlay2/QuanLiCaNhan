@@ -5,9 +5,12 @@ import 'package:google_sign_in/google_sign_in.dart';
 import '../services/auth_service.dart';
 import '../services/settings_service.dart';
 import '../utils/app_log.dart';
+import '../utils/auth_errors.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({this.actions = const AuthActions(), super.key});
+
+  final AuthActions actions;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -30,107 +33,81 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// Chạy một thao tác đăng nhập: khóa các nút trong lúc chờ và báo lỗi.
+  Future<void> _run(Future<void> Function() action) async {
+    if (_isLoading) {
+      return;
+    }
+    setState(() => _isLoading = true);
+    String? message;
+    try {
+      await action();
+    } on GoogleSignInException catch (error, stackTrace) {
+      AppLog.error('login_screen', error, stackTrace);
+      message = googleSignInErrorMessage(error);
+    } on FirebaseAuthException catch (error, stackTrace) {
+      AppLog.error('login_screen', error, stackTrace);
+      message = firebaseAuthErrorMessage(error);
+    } catch (error, stackTrace) {
+      AppLog.error('login_screen', error, stackTrace);
+      message = 'Không thể kết nối đến dịch vụ đăng nhập';
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isLoading = false);
+    if (message != null) {
+      _showMessage(message);
+    }
+  }
+
   Future<void> _submitEmail() async {
     if (!_formKey.currentState!.validate()) {
       return;
     }
-
-    setState(() => _isLoading = true);
-    try {
-      if (_isRegistering) {
-        await AuthService.registerWithEmail(
-          email: _emailController.text,
-          password: _passwordController.text,
-        );
-      } else {
-        await AuthService.signInWithEmail(
-          email: _emailController.text,
-          password: _passwordController.text,
-        );
-      }
-    } on FirebaseAuthException catch (error) {
-      if (mounted) {
-        _showError(_authErrorMessage(error));
-      }
-    } catch (error, stackTrace) {
-      AppLog.error('login_screen', error, stackTrace);
-      if (mounted) {
-        _showError('Không thể kết nối đến dịch vụ đăng nhập');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
-  }
-
-  Future<void> _signInWithGoogle() async {
-    setState(() => _isLoading = true);
-    try {
-      await AuthService.signInWithGoogle();
-    } on GoogleSignInException catch (error) {
-      // Người dùng tự đóng cửa sổ chọn tài khoản thì không cần báo lỗi.
-      if (mounted && error.code != GoogleSignInExceptionCode.canceled) {
-        _showError('Đăng nhập Google thất bại');
-      }
-    } on FirebaseAuthException catch (error) {
-      if (mounted) {
-        _showError(_authErrorMessage(error));
-      }
-    } catch (error, stackTrace) {
-      AppLog.error('login_screen', error, stackTrace);
-      if (mounted) {
-        _showError('Đăng nhập Google thất bại');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    await _run(
+      () => _isRegistering
+          ? widget.actions.register(email, password)
+          : widget.actions.signInWithEmail(email, password),
+    );
   }
 
   Future<void> _resetPassword() async {
     final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      _showError('Hãy nhập email trước khi đặt lại mật khẩu');
+    if (!isValidEmail(email)) {
+      _showMessage('Hãy nhập đúng email trước khi đặt lại mật khẩu');
       return;
     }
-
-    try {
-      await AuthService.sendPasswordResetEmail(email);
+    await _run(() async {
+      await widget.actions.sendPasswordReset(email);
+      // Máy chủ không cho biết email có tài khoản hay không.
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã gửi email đặt lại mật khẩu')),
+        _showMessage(
+          'Nếu email này đã có tài khoản, thư đặt lại mật khẩu sẽ tới trong ít '
+          'phút. Hãy xem cả mục Thư rác.',
         );
       }
-    } on FirebaseAuthException catch (error) {
-      if (mounted) {
-        _showError(_authErrorMessage(error));
-      }
-    }
+    });
   }
 
-  void _showError(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+  void _toggleMode() {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    // reset() xóa dòng báo lỗi nhưng xóa luôn chữ đã gõ, nên phải đặt lại.
+    final email = _emailController.text;
+    final password = _passwordController.text;
+    _formKey.currentState?.reset();
+    _emailController.text = email;
+    _passwordController.text = password;
+    _confirmPasswordController.clear();
+    setState(() => _isRegistering = !_isRegistering);
   }
 
-  String _authErrorMessage(FirebaseAuthException error) {
-    return switch (error.code) {
-      'email-already-in-use' => 'Email này đã được đăng ký',
-      'invalid-credential' ||
-      'wrong-password' ||
-      'user-not-found' => 'Email hoặc mật khẩu không đúng',
-      'weak-password' => 'Mật khẩu cần có ít nhất 6 ký tự',
-      'invalid-email' => 'Email không hợp lệ',
-      'network-request-failed' => 'Không có kết nối mạng',
-      'too-many-requests' => 'Thử lại sau vì có quá nhiều yêu cầu',
-      'operation-not-allowed' =>
-        'Phương thức đăng nhập này chưa được bật. Bạn vẫn có thể dùng ứng '
-            'dụng không cần tài khoản.',
-      _ => error.message ?? 'Đăng nhập thất bại',
-    };
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   String get _title => _isRegistering ? 'Tạo tài khoản' : 'Chào mừng trở lại';
@@ -150,18 +127,21 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF176B87),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Icon(
-                        Icons.checklist_rounded,
-                        size: 36,
-                        color: Colors.white,
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF176B87),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Icon(
+                          Icons.checklist_rounded,
+                          size: 36,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -185,14 +165,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
                       autofillHints: const [AutofillHints.email],
                       decoration: _inputDecoration(
                         label: 'Email',
                         icon: Icons.email_outlined,
                       ),
                       validator: (value) {
-                        final email = value?.trim() ?? '';
-                        if (email.isEmpty || !email.contains('@')) {
+                        if (!isValidEmail(value ?? '')) {
                           return 'Nhập email hợp lệ';
                         }
                         return null;
@@ -290,7 +270,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
-                      onPressed: _isLoading ? null : _signInWithGoogle,
+                      onPressed: _isLoading
+                          ? null
+                          : () => _run(widget.actions.signInWithGoogle),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF172B35),
                         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -301,11 +283,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
                     TextButton(
-                      onPressed: _isLoading
-                          ? null
-                          : () => setState(
-                              () => _isRegistering = !_isRegistering,
-                            ),
+                      onPressed: _isLoading ? null : _toggleMode,
                       child: Text(
                         _isRegistering
                             ? 'Đã có tài khoản? Đăng nhập'
