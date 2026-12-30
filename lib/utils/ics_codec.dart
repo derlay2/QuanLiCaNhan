@@ -134,9 +134,6 @@ class IcsCodec {
 
   static DateTime? _parseDate(_Property property) {
     final raw = property.value.trim();
-    final isDateOnly =
-        property.params.toUpperCase().contains('VALUE=DATE') ||
-        RegExp(r'^\d{8}$').hasMatch(raw);
     final match = RegExp(
       r'^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$',
     ).firstMatch(raw);
@@ -147,7 +144,9 @@ class IcsCodec {
     final year = int.parse(match.group(1)!);
     final month = int.parse(match.group(2)!);
     final day = int.parse(match.group(3)!);
-    if (isDateOnly) {
+    // Cả ngày khi giá trị không có phần giờ. Không dò tham số VALUE=DATE, vì
+    // chuỗi đó cũng nằm trong VALUE=DATE-TIME (có giờ).
+    if (match.group(4) == null) {
       return DateTime(year, month, day, 23, 59);
     }
 

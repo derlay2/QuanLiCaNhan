@@ -104,4 +104,24 @@ void main() {
     final found = IcsCodec.parse(content, now: now);
     expect(found.single.title, ('Việc ' * 30).trim());
   });
+
+  test('VALUE=DATE-TIME giữ đúng giờ, chỉ VALUE=DATE mới là cả ngày', () {
+    DateTime due(String start) => IcsCodec.parse(
+      'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Họp\r\n$start\r\n'
+      'END:VEVENT\r\nEND:VCALENDAR\r\n',
+    ).single.dueDate;
+
+    final eight = DateTime(2099, 1, 5, 8);
+    expect(due('DTSTART;VALUE=DATE-TIME:20990105T080000'), eight);
+    expect(
+      due('DTSTART;TZID=Asia/Ho_Chi_Minh;VALUE=DATE-TIME:20990105T080000'),
+      eight,
+    );
+    expect(
+      due('DTSTART;VALUE=DATE-TIME:20990105T010000Z'),
+      DateTime.utc(2099, 1, 5, 1).toLocal(),
+    );
+    expect(due('DTSTART;VALUE=DATE:20990105'), DateTime(2099, 1, 5, 23, 59));
+    expect(due('DTSTART:20990105'), DateTime(2099, 1, 5, 23, 59));
+  });
 }
