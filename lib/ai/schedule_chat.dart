@@ -13,6 +13,7 @@ import 'personal_memory.dart';
 import 'sentence_model.dart';
 import 'task_assistant.dart';
 import 'task_categorizer.dart';
+import 'task_search.dart';
 
 /// Hành động mà trợ lý đề xuất. Chỉ thực hiện khi người dùng bấm xác nhận.
 enum ScheduleActionKind { add, move, cancel, money }
@@ -101,6 +102,7 @@ class ScheduleChat {
       '• Hủy việc: "Hủy Họp nhóm"\n'
       '• Ghi tiền: "Sáng nay cà phê 35k"\n'
       '• Tóm tắt: "Tuần này có gì?", "3 ngày tới"\n'
+      '• Tìm: "Tìm vẽ biểu đồ", "Chiều nay có gì?", "15h mai có gì?"\n'
       '• Hỏi nhanh: "Việc nào quá hạn?", "Hôm nay có việc gì?"';
 
   /// Câu bắt đầu bằng động từ lệnh thì luật xử lý, mạng nơ-ron không xét tới.
@@ -161,6 +163,21 @@ class ScheduleChat {
     // vẫn trả lời bằng thông báo lỗi, không chuyển sang hỏi đáp.
     if (told == null && (command.isValid || isCommand(question))) {
       return _fromCommand(command);
+    }
+
+    // "Tìm vẽ biểu đồ", "Chiều nay có gì?": tìm trong tên, việc con, ghi chú,
+    // hoặc theo buổi, theo giờ.
+    if (told == null) {
+      final found = TaskSearch.answer(question, tasks, now: current);
+      if (found != null) {
+        return ScheduleReply(text: found);
+      }
+      final missing = LifeAssistant.isFinanceQuestion(question)
+          ? null
+          : TaskSearch.missing(question, now: current);
+      if (missing != null) {
+        return _notFound(question, missing, current);
+      }
     }
 
     // "Đừng hủy họp nhóm": mạng nơ-ron rất chắc đây là lệnh hủy, vì dữ liệu học
@@ -597,6 +614,18 @@ class ScheduleChat {
       default:
         return const ScheduleReply(text: _offTopic);
     }
+  }
+
+  /// Tìm không thấy. "Tìm phòng trọ" cũng có thể là một việc cần làm, nên vẫn đề
+  /// nghị thêm; câu hỏi ("tìm ... ở đâu?") thì không.
+  static ScheduleReply _notFound(String question, String query, DateTime now) {
+    final text = 'Mình không thấy việc nào có "$query".';
+    final parsed = VoiceTaskParser.parse(question, now: now);
+    if (question.contains('?') || parsed.title.trim().isEmpty) {
+      return ScheduleReply(text: text);
+    }
+    final add = _addReply(parsed);
+    return ScheduleReply(text: '$text\n${add.text}', action: add.action);
   }
 
   static ScheduleReply _addReply(ParsedVoiceTask parsed) {

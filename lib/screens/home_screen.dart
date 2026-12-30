@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../ai/late_risk.dart';
 import '../ai/life_data.dart';
 import '../ai/personal_memory.dart';
 import '../ai/task_money.dart';
+import '../ai/task_search.dart';
 import '../ai/today_overview.dart';
 import '../database/expense_db.dart';
 import '../services/undo.dart';
@@ -23,7 +25,6 @@ import '../services/settings_service.dart';
 import '../services/sync_service.dart';
 import '../services/vietnamese_tts.dart';
 import '../utils/expense_options.dart';
-import '../utils/vietnamese_text.dart';
 import '../widgets/deadline_import_sheet.dart';
 import '../widgets/fixed_costs_sheet.dart';
 import '../widgets/home/assistant_bubble.dart';
@@ -77,10 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
   int? _freeMinutes;
 
   List<TaskModel> get _visibleTasks {
-    final searchText = foldVietnamese(_searchController.text);
     final visibleTasks = _tasks.where((task) {
-      final matchesSearch =
-          searchText.isEmpty || foldVietnamese(task.title).contains(searchText);
+      final matchesSearch = TaskSearch.matches(task, _searchController.text);
       final matchesStatus = switch (_selectedFilter) {
         1 => !task.isCompleted,
         2 => task.isCompleted,
@@ -565,6 +564,34 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// "Dời" ở danh sách dưới lịch: chọn ngày rồi chọn giờ mới.
+  Future<void> _pickNewTime(TaskModel task) async {
+    final due = task.dueDate!;
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'Dời sang ngày',
+      initialDate: due,
+      firstDate: DateTime(math.min(due.year, now.year - 1)),
+      lastDate: DateTime(math.max(due.year, now.year + 5), 12, 31),
+    );
+    if (day == null || !mounted) {
+      return;
+    }
+    final time = await showTimePicker(
+      context: context,
+      helpText: 'Dời sang giờ',
+      initialTime: TimeOfDay.fromDateTime(due),
+    );
+    if (time == null || !mounted) {
+      return;
+    }
+    final when = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    if (when != due) {
+      await _changeTaskTime(task, when);
+    }
+  }
+
   /// Sau khi thả công việc vào một ngày/giờ trên lịch: hỏi người dùng muốn
   /// dời chính công việc đó hay sao chép sang vị trí này. Hộp thoại làm mờ nền app.
   Future<void> _chooseMoveOrCopy(TaskModel task, DateTime day, int hour) async {
@@ -990,15 +1017,9 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Gắn vào mục "Lịch tháng" để cuộn tới khi bắt đầu kéo công việc.
   final GlobalKey _calendarSectionKey = GlobalKey();
 
-  /// Tăng mỗi lần kéo công việc để mở rộng mục lịch.
-  int _calendarExpandToken = 0;
-
   void _onTaskDragStarted() {
-    setState(() {
-      _taskPanelOpen = false;
-      _calendarExpandToken++;
-    });
-    // Chờ khung hình hiện tại dựng xong (mục lịch đã mở) rồi mới cuộn.
+    setState(() => _taskPanelOpen = false);
+    // Chờ khung hình hiện tại dựng xong rồi mới cuộn.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _calendarSectionKey.currentContext;
       if (context == null || !context.mounted) return;
@@ -1051,46 +1072,59 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.menu_rounded),
               onPressed: () => setState(() => _taskPanelOpen = true),
             ),
-            titleSpacing: 20,
-            title: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            titleSpacing: 4,
+            title: Row(
               children: [
-                Text(
-                  'Quản lý cá nhân',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(9),
+                  child: Image.asset(
+                    'Pic/Icon.png',
+                    width: 38,
+                    height: 38,
+                    fit: BoxFit.cover,
+                    cacheWidth: 152,
+                    semanticLabel: 'Quản lý cá nhân',
+                  ),
                 ),
-                Text(
-                  'Tập trung vào điều quan trọng nhất',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(
+                      width: 360,
+                      height: 38,
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (_) => setState(() {}),
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: 'Tìm việc',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 0,
+                          ),
+                          filled: true,
+                          fillColor: AppTheme.inputFill(context),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
             actions: [
-              SizedBox(
-                width: 150,
-                height: 38,
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  style: const TextStyle(fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: 'Tìm việc',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 0,
-                    ),
-                    filled: true,
-                    fillColor: AppTheme.inputFill(context),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
               ValueListenableBuilder<SyncStatus>(
                 valueListenable: SyncService.status,
                 builder: (context, status, _) {
@@ -1250,19 +1284,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 20),
                     KeyedSubtree(
                       key: _calendarSectionKey,
-                      child: ExpansionTile(
-                        // Đổi key để buộc mở rộng khi bắt đầu kéo công việc.
-                        key: ValueKey('calendar-$_calendarExpandToken'),
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: EdgeInsets.zero,
-                        initiallyExpanded: _calendarExpandToken > 0,
-                        shape: const Border(),
-                        collapsedShape: const Border(),
-                        title: const Text(
-                          'Lịch tháng',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          const Text(
+                            'Lịch tháng',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
                           const SizedBox(height: 8),
                           CalendarViewToggle(
                             weekMode: _calendarWeekMode,
@@ -1307,6 +1338,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           SelectedDaySummary(
                             date: _selectedCalendarDate,
                             tasks: _selectedDayTasks,
+                            onEdit: _goToEditTask,
+                            onMove: _pickNewTime,
+                            onDelete: _deleteTask,
                           ),
                         ],
                       ),

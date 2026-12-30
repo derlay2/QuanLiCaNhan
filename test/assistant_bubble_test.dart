@@ -7,6 +7,8 @@ import 'package:quan_ly_ca_nhan/database/expense_db.dart';
 import 'package:quan_ly_ca_nhan/database/local_db.dart';
 import 'package:quan_ly_ca_nhan/screens/root_screen.dart';
 import 'package:quan_ly_ca_nhan/widgets/home/home_assistant_chat.dart';
+import 'package:quan_ly_ca_nhan/widgets/home/home_widgets.dart';
+import 'package:quan_ly_ca_nhan/widgets/home/week_calendar.dart';
 
 import 'test_helpers.dart';
 
@@ -147,6 +149,15 @@ void main() {
     await open(tester);
     await tap(tester, find.byTooltip('Công việc của bạn'));
     expect(_button, findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('lịch luôn mở, không còn nút thu gọn', (tester) async {
+    await open(tester, size: const Size(411, 1800));
+    expect(find.byType(ExpansionTile), findsNothing);
+    expect(find.byType(ReminderCalendar), findsOneWidget);
+    await tap(tester, find.text('Tuần'));
+    expect(find.byType(WeekCalendar), findsOneWidget);
     await end(tester);
   });
 }

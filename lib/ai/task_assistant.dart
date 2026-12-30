@@ -74,19 +74,9 @@ class TaskAssistant {
     if (_namedDay.hasMatch(text) &&
         _mentionsTask(text) &&
         _questionWord.hasMatch(text)) {
-      // Có giờ cuối ngày thì "thứ 7" hỏi đúng hôm thứ Bảy là hôm nay.
-      final asked = '${question.replaceAll('?', ' ')} lúc 23:59';
-      final day = VoiceTaskParser.acrossNewYear(
-        asked,
-        VoiceTaskParser.parse(
-          asked,
-          now: currentTime,
-          rollPastDateToNextYear: false,
-        ).dueDate,
-        currentTime,
-      );
+      final day = dayIn(question, currentTime);
       if (day != null) {
-        final label = '${_weekdays[day.weekday - 1]} ${day.day}/${day.month}';
+        final label = '${weekdays[day.weekday - 1]} ${day.day}/${day.month}';
         return _listAnswer(
           open.where((task) => _sameDay(task.dueDate, day)).toList(),
           empty: '$label không có công việc nào đến hạn.',
@@ -118,7 +108,23 @@ class TaskAssistant {
     return null;
   }
 
-  static const _weekdays = [
+  /// Ngày được nhắc trong câu: "thứ 7", "ngày kia", "25/12".
+  static DateTime? dayIn(String text, DateTime now) {
+    // Có giờ cuối ngày thì "thứ 7" hỏi đúng hôm thứ Bảy là hôm nay.
+    final asked = '${text.replaceAll('?', ' ')} lúc 23:59';
+    final day = VoiceTaskParser.acrossNewYear(
+      asked,
+      VoiceTaskParser.parse(
+        asked,
+        now: now,
+        rollPastDateToNextYear: false,
+      ).dueDate,
+      now,
+    );
+    return day == null ? null : DateTime(day.year, day.month, day.day);
+  }
+
+  static const weekdays = [
     'Thứ Hai',
     'Thứ Ba',
     'Thứ Tư',
@@ -240,13 +246,13 @@ class TaskAssistant {
     if (due == null) {
       return '"${task.title}" chưa đặt ngày giờ.';
     }
-    final time = _timeOf(due);
-    return '"${task.title}": ${_weekdays[due.weekday - 1]} '
+    final time = timeOf(due);
+    return '"${task.title}": ${weekdays[due.weekday - 1]} '
         '${due.day}/${due.month}${time.isEmpty ? '' : ' lúc $time'}.';
   }
 
   /// 23:59 là hạn "trong ngày", không phải giờ hẹn.
-  static String _timeOf(DateTime due) => due.hour == 23 && due.minute == 59
+  static String timeOf(DateTime due) => due.hour == 23 && due.minute == 59
       ? ''
       : '${due.hour.toString().padLeft(2, '0')}:'
             '${due.minute.toString().padLeft(2, '0')}';
@@ -280,8 +286,8 @@ class TaskAssistant {
     items.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
     final lines = [
       for (final task in items)
-        withTime && _timeOf(task.dueDate!).isNotEmpty
-            ? '- ${_timeOf(task.dueDate!)} ${task.title}'
+        withTime && timeOf(task.dueDate!).isNotEmpty
+            ? '- ${timeOf(task.dueDate!)} ${task.title}'
             : '- ${task.title}',
     ];
     return '${header(items.length)}\n${lines.join('\n')}';

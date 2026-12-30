@@ -568,26 +568,30 @@ class _WeekCalendarState extends State<WeekCalendar> {
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  WeekCalendar.weekdayLabels[index],
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: isToday ? Colors.white : muted,
+            // Cỡ chữ máy đặt lớn thì co lại vừa ô, không xuống dòng.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    WeekCalendar.weekdayLabels[index],
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: isToday ? Colors.white : muted,
+                    ),
                   ),
-                ),
-                Text(
-                  '${date.day}/${date.month}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: isToday ? Colors.white : ink,
+                  Text(
+                    '${date.day}/${date.month}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: isToday ? Colors.white : ink,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

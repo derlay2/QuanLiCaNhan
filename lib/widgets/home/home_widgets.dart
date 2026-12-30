@@ -303,10 +303,18 @@ class SelectedDaySummary extends StatelessWidget {
     super.key,
     required this.date,
     required this.tasks,
+    required this.onEdit,
+    required this.onMove,
+    required this.onDelete,
   });
 
   final DateTime date;
   final List<TaskModel> tasks;
+
+  /// Bấm vào việc, hoặc chọn "Sửa" trong menu.
+  final ValueChanged<TaskModel> onEdit;
+  final ValueChanged<TaskModel> onMove;
+  final ValueChanged<TaskModel> onDelete;
 
   String _formatDate(DateTime value) {
     final day = value.day.toString().padLeft(2, '0');
@@ -351,22 +359,7 @@ class SelectedDaySummary extends StatelessWidget {
                     style: TextStyle(color: muted, fontSize: 13),
                   )
                 else
-                  ...tasks.map(
-                    (task) => Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        '${_formatTime(task.dueDate!)}  ${task.title}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: task.isCompleted ? muted : ink,
-                          decoration: task.isCompleted
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
+                  for (final task in tasks) _taskRow(task, ink, muted),
               ],
             ),
           ),
@@ -382,6 +375,56 @@ class SelectedDaySummary extends StatelessWidget {
       ),
     );
   }
+
+  Widget _taskRow(TaskModel task, Color ink, Color muted) => Material(
+    type: MaterialType.transparency,
+    child: Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => onEdit(task),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${_formatTime(task.dueDate!)}  ${task.title}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: task.isCompleted ? muted : ink,
+                  decoration: task.isCompleted
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+        PopupMenuButton<ValueChanged<TaskModel>>(
+          tooltip: 'Dời, sửa, xóa “${task.title}”',
+          icon: Icon(Icons.more_vert_rounded, color: muted),
+          onSelected: (action) => action(task),
+          itemBuilder: (context) => [
+            _menuItem(onMove, Icons.schedule_rounded, 'Dời'),
+            _menuItem(onEdit, Icons.edit_outlined, 'Sửa'),
+            _menuItem(onDelete, Icons.delete_outline_rounded, 'Xóa'),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  static PopupMenuItem<ValueChanged<TaskModel>> _menuItem(
+    ValueChanged<TaskModel> action,
+    IconData icon,
+    String label,
+  ) => PopupMenuItem(
+    value: action,
+    child: Row(
+      children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
+    ),
+  );
 }
 
 class HomeSummaryTile extends StatelessWidget {

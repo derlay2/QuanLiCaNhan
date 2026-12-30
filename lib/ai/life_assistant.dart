@@ -6,6 +6,7 @@ import 'health_coach.dart';
 import 'life_data.dart';
 import 'task_advisor.dart';
 import 'task_assistant.dart';
+import 'task_search.dart';
 
 export 'life_data.dart';
 
@@ -66,6 +67,10 @@ class LifeAssistant {
       VietnameseWords(question).containsAny(_financePhrases);
 
   static String? answerDirectly(String question, LifeData data) {
+    final found = TaskSearch.answer(question, data.tasks, now: data.now);
+    if (found != null) {
+      return found;
+    }
     final words = VietnameseWords(question);
     final folded = foldVietnamese(question);
     if (words.containsAny(_financePhrases)) {

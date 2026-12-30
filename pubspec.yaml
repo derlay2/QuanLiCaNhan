@@ -86,6 +86,7 @@ flutter:
 
   assets:
     - assets/models/hieu_cau.bin
+    - Pic/Icon.png
 
 flutter_launcher_icons:
   android: true

@@ -607,7 +607,6 @@ void main() {
       final task = (await tester.runAsync(meeting))!;
       final before = _allTasks;
       await show(tester, const HomeScreen());
-      await press(tester, find.text('Lịch tháng'));
       await press(tester, find.text('Tuần'));
       WeekCalendar calendar() => tester.widget(find.byType(WeekCalendar));
 

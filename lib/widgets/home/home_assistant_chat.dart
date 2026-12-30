@@ -56,6 +56,7 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
   static const _accent = Color(0xFF176B87);
   static const _suggestions = [
     'Tuần này có gì?',
+    'Chiều nay có gì?',
     '3 ngày tới',
     'Việc nào quá hạn?',
     'Thêm Nộp báo cáo mai 17h',
