@@ -22,7 +22,10 @@ class _RootScreenState extends State<RootScreen> {
       body: IndexedStack(
         index: _index,
         children: [
-          HomeScreen(onOpenFinance: () => setState(() => _index = 2)),
+          HomeScreen(
+            isActive: _index == 0,
+            onOpenFinance: () => setState(() => _index = 2),
+          ),
           const FocusScreen(),
           const FinanceScreen(),
         ],

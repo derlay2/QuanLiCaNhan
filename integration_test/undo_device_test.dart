@@ -153,6 +153,7 @@ void main() {
     await _newUser();
     final task = await _meeting();
     await _open(tester);
+    await _tap(tester, find.byTooltip('Trợ lý'));
     final field = find.widgetWithText(TextField, 'Hỏi hoặc ra lệnh cho trợ lý');
     await tester.ensureVisible(field);
     await tester.enterText(field, 'Hủy họp nhóm');

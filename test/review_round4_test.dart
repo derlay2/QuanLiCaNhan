@@ -153,9 +153,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: SingleChildScrollView(
-              child: HomeAssistantChat(tasks: const [], onChanged: () async {}),
-            ),
+            body: HomeAssistantChat(tasks: const [], onChanged: () async {}),
           ),
         ),
       );

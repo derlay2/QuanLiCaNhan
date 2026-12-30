@@ -68,11 +68,11 @@ void main() {
       await ExpenseDb.switchUser('kb');
     });
 
-    for (final (tab, button) in [
-      ('Công việc', 'Thêm công việc'),
-      ('Chi tiêu', 'Thêm khoản'),
+    for (final (tab, name, button) in [
+      ('Công việc', 'Trợ lý', find.byTooltip('Trợ lý')),
+      ('Chi tiêu', 'Thêm khoản', find.text('Thêm khoản')),
     ]) {
-      testWidgets('"$button" nhường chỗ rồi hiện lại', (tester) async {
+      testWidgets('"$name" nhường chỗ rồi hiện lại', (tester) async {
         tester.view.physicalSize = const Size(411, 914);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
@@ -85,17 +85,17 @@ void main() {
           ),
         );
         await tester.pump(const Duration(seconds: 1));
-        expect(find.text(button).hitTestable(), findsOneWidget);
+        expect(button.hitTestable(), findsOneWidget);
 
         tester.view.viewInsets = const FakeViewPadding(bottom: 336);
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        expect(find.text(button).hitTestable(), findsNothing);
+        expect(button.hitTestable(), findsNothing);
 
         tester.view.viewInsets = FakeViewPadding.zero;
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
-        expect(find.text(button).hitTestable(), findsOneWidget);
+        expect(button.hitTestable(), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 1));
       });

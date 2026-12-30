@@ -9,17 +9,19 @@ import '../../theme/app_theme.dart';
 import '../../utils/expense_options.dart';
 import '../hold_to_talk_button.dart';
 
-/// Khung chat trên màn hình chính. Đặt lịch, dời, hủy và tóm tắt tuần hoặc vài
-/// ngày tới. Mọi thay đổi dữ liệu chỉ thực hiện sau khi người dùng bấm "Xác nhận".
+/// Khung chat của trợ lý, cao hết chỗ được cho. Đặt lịch, dời, hủy và tóm tắt
+/// tuần hoặc vài ngày tới. Mọi thay đổi dữ liệu chỉ thực hiện sau khi người dùng bấm "Xác nhận".
 class HomeAssistantChat extends StatefulWidget {
   const HomeAssistantChat({
     required this.tasks,
     required this.onChanged,
+    this.onClose,
     super.key,
   });
 
   final List<TaskModel> tasks;
   final Future<void> Function() onChanged;
+  final VoidCallback? onClose;
 
   @override
   State<HomeAssistantChat> createState() => _HomeAssistantChatState();
@@ -273,80 +275,85 @@ class _HomeAssistantChatState extends State<HomeAssistantChat> {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.auto_awesome_rounded, color: _accent, size: 20),
-                SizedBox(width: 8),
-                Text(
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.auto_awesome_rounded, color: _accent, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
                   'Trợ lý',
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 280),
-              child: ListView.builder(
-                controller: _scroll,
-                shrinkWrap: true,
-                itemCount: _lines.length,
-                itemBuilder: (context, index) => _bubble(_lines[index]),
               ),
+              if (widget.onClose case final onClose?)
+                IconButton(
+                  tooltip: 'Đóng trợ lý',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: ListView.builder(
+              controller: _scroll,
+              padding: EdgeInsets.zero,
+              itemCount: _lines.length,
+              itemBuilder: (context, index) => _bubble(_lines[index]),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+          ),
+          const SizedBox(height: 8),
+          // Một hàng cuộn ngang, để chỗ cho đoạn chat khi bàn phím mở.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
               children: [
                 for (final suggestion in _suggestions)
-                  ActionChip(
-                    label: Text(suggestion),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _send(suggestion),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      label: Text(suggestion),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _send(suggestion),
+                    ),
                   ),
               ],
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: _send,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText: 'Hỏi hoặc ra lệnh cho trợ lý',
-                      filled: true,
-                      fillColor: AppTheme.inputFill(context),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: _send,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Hỏi hoặc ra lệnh cho trợ lý',
+                    filled: true,
+                    fillColor: AppTheme.inputFill(context),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Gửi',
-                  onPressed: () => _send(_input.text),
-                  icon: Icon(
-                    Icons.send_rounded,
-                    color: AppTheme.accent(context),
-                  ),
-                ),
-                HoldToTalkButton(compact: true, onFinished: _send),
-              ],
-            ),
-          ],
-        ),
+              ),
+              IconButton(
+                tooltip: 'Gửi',
+                onPressed: () => _send(_input.text),
+                icon: Icon(Icons.send_rounded, color: AppTheme.accent(context)),
+              ),
+              HoldToTalkButton(compact: true, onFinished: _send),
+            ],
+          ),
+        ],
       ),
     );
   }

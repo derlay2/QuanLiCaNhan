@@ -375,11 +375,9 @@ void main() {
       await show(
         tester,
         Scaffold(
-          body: SingleChildScrollView(
-            child: HomeAssistantChat(
-              tasks: LocalDb.getAllTasks(),
-              onChanged: () async {},
-            ),
+          body: HomeAssistantChat(
+            tasks: LocalDb.getAllTasks(),
+            onChanged: () async {},
           ),
         ),
       );
